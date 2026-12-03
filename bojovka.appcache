@@ -1,0 +1,12 @@
+CACHE MANIFEST
+# Offline režim pro starší iPady (iOS 9), které neumí service worker.
+# verze ffbec4f8f5
+
+CACHE:
+index.html
+ikony/ikona-76.png
+ikony/ikona-152.png
+ikony/ikona-180.png
+
+NETWORK:
+*
