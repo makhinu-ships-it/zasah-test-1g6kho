@@ -415,7 +415,7 @@
   }
 
   function newGame() {
-    gameId++; placing = -1; TEAMS[0].hist = []; TEAMS[1].hist = [];
+    gameId++; placing = -1; TEAMS[0].hist = []; TEAMS[1].hist = []; resetSeen();
     spawnTeam(0); spawnTeam(1);
     lastTrace = [null, null]; particles = []; craters = [];
     round = 1; turnsInRound = 0; attempts = 0; winner = null; drag = null; shot = null; msg = null; quiz = null;
@@ -1938,20 +1938,38 @@
     for (i = 0; i < list.length; i++) { r -= genWeight(list[i]); if (r <= 0 && genWeight(list[i]) > 0) return list[i][1]; }
     return list[0][1];
   }
+  // Otázky se během jedné hry neopakují (pro oba hráče dohromady); nová hra paměť vymaže.
+  // Totožnost = klíč, nebo stejné znění se stejnou správnou odpovědí; 2 + 3 a 3 + 2 je totéž.
+  var matchSeen = {}, matchSerial = 0;
+  function resetSeen() { matchSeen = {}; matchSerial = 0; }
+  function qIdent(q) {
+    var m = /^m:(\d+) ([+×]) (\d+) /.exec(q.key);
+    if (m) return 'm:' + Math.min(+m[1], +m[3]) + m[2] + Math.max(+m[1], +m[3]);
+    var a = q.a[0] || {};
+    return 'q:' + q.q + '|' + (a.t || '') + '|' + (a.p || '');
+  }
+  function seenAt(q) {
+    var a = matchSeen[qIdent(q)], b = matchSeen['k:' + q.key];
+    return a === undefined ? b : (b === undefined ? a : Math.min(a, b));
+  }
+  function markSeen(q) { matchSerial++; matchSeen[qIdent(q)] = matchSerial; matchSeen['k:' + q.key] = matchSerial; }
   function makeQuestion(level) {
-    var q = null, c, tries;
+    var q = null, fresh = null, old = null, oldAt = 1e9, c, tries, at;
     curLevel = level || 1;
-    for (tries = 0; tries < 80; tries++) {
+    for (tries = 0; tries < 300; tries++) {
       c = !lastWasMath && Math.random() < CFG.MATIKA_PODIL ? makeMath() : pickGen()();
-      if (!c) continue;
-      q = c;
+      if (!c || c.a.some(function (x) { return !x; })) continue;
+      at = seenAt(c);
+      if (at !== undefined) { if (at < oldAt) { old = c; oldAt = at; } continue; }   // v této hře už byla
+      if (!fresh) fresh = c;
       if (recentKeys.indexOf(c.key) >= 0 || recentTexts.indexOf(c.q) >= 0) continue;
       if (c.okPic && recentPics.indexOf(c.okPic) >= 0) continue;
       if (tplTooSoon(tplOf(c))) continue;
-      if (c.a.some(function (x) { return !x; })) continue;
-      break;
+      q = c; break;
     }
-    if (!q) q = makeMath();
+    // nouze: nová otázka i za cenu podobnosti s minulou; až když nové došly, ta nejdávnější
+    if (!q) q = fresh || old || makeMath();
+    markSeen(q);
     remember(recentKeys, q.key, 120);
     remember(recentTexts, q.q, 12);
     if (q.okPic) remember(recentPics, q.okPic, 14);
@@ -2248,6 +2266,8 @@
   // Tlačítka reagují až na puštění prstu (iOS pak povolí zvuk i předčítání).
   function handleTap(p) {
     if (muteVisible() && inRect(p, muteRect())) { toggleMute(); return; }
+    if (state === 'quitask') { quitTap(p); return; }
+    if (quitVisible() && inRect(p, quitBtnRect())) { askQuit(); return; }
     if (state === 'place') {
       if (practice && inRect(p, coachQuitRect())) quitPractice();
       else if (doneBtnHit(p)) finishPlacement();
@@ -2308,6 +2328,7 @@
     unlockAudio();
     tapStart = null;
     if (muteVisible() && inRect(p, muteRect())) { tapStart = p; return; }
+    if (state === 'quitask' || (quitVisible() && inRect(p, quitBtnRect()))) { tapStart = p; return; }
     if (state === 'menu' || state === 'install' || state === 'about' || state === 'levels' || state === 'howto' || state === 'lock' || state === 'trainpick' || state === 'pick' || state === 'edit' || state === 'over' || state === 'quiz' || state === 'confirm' || state === 'drop') { tapStart = p; return; }
     if (state === 'place') {
       if (doneBtnHit(p) || (practice && inRect(p, coachQuitRect()))) { tapStart = p; return; }
@@ -4352,6 +4373,7 @@
     drawHud();
     drawMsg();
     drawMuteBtn();
+    drawQuitBtn();
     if (state === 'place' && (!msg || now > msg.until)) {
       atTeamSide(placing, H * CFG.ZONA_HRACE + 40, function () {
         ctx.font = 'bold 20px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -4370,6 +4392,7 @@
     if (state === 'confirm') drawConfirm();
     if (state === 'toss') drawToss();
     if (state === 'over') drawOver();
+    if (state === 'quitask') drawQuitAsk();
   }
 
   /* ===== Instalace jako aplikace (PWA) ===== */
@@ -4405,6 +4428,41 @@
       }, false);
     }
   } catch (e) {}
+
+  /* --- ukončení rozehrané hry (křížek nad „Kolo“, s potvrzením) --- */
+  var quitFrom = null;
+  function quitVisible() { return !practice && (state === 'aim' || state === 'place' || state === 'drop'); }
+  function quitBtnRect() { return { x: 4, y: H / 2 - 102, w: 40, h: 40 }; }
+  function quitDlgRect() { var w = Math.min(440, W - 40), h = 220; return { x: (W - w) / 2, y: H / 2 - h / 2, w: w, h: h }; }
+  function quitYesRect() { var d = quitDlgRect(), bw = (d.w - 60) / 2; return { x: d.x + 20, y: d.y + d.h - 86, w: bw, h: 64 }; }
+  function quitNoRect() { var d = quitDlgRect(), bw = (d.w - 60) / 2; return { x: d.x + 40 + bw, y: d.y + d.h - 86, w: bw, h: 64 }; }
+  function askQuit() { quitFrom = state; drag = null; state = 'quitask'; sfx('click'); speak('Opravdu chcete ukončit hru?'); }
+  function quitTap(p) {
+    if (inRect(p, quitYesRect())) {
+      gameId++; quiz = null; drag = null; shot = null; msg = null; quitFrom = null;
+      state = 'menu'; stopSpeech(); sfx('click');
+    } else if (inRect(p, quitNoRect())) { state = quitFrom || 'aim'; quitFrom = null; stopSpeech(); sfx('click'); }
+  }
+  function drawQuitBtn() {
+    if (!quitVisible()) return;
+    var r = quitBtnRect(), cx = r.x + r.w / 2, cy = r.y + r.h / 2, k = 7;
+    ctx.fillStyle = 'rgba(0,0,0,0.45)'; circle(cx, cy, r.w / 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(cx - k, cy - k); ctx.lineTo(cx + k, cy + k); ctx.moveTo(cx + k, cy - k); ctx.lineTo(cx - k, cy + k); ctx.stroke();
+  }
+  function drawQuitAsk() {
+    var d = quitDlgRect();
+    ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(15,20,10,0.95)'; roundRect(d.x, d.y, d.w, d.h, 20); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
+    fitText('Ukončit hru?', W / 2, d.y + 42, d.w - 40, 32, true);
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    fitText('Rozehraná hra se nezapočítá do výher.', W / 2, d.y + 86, d.w - 40, 18, false);
+    drawButton('Ukončit', quitYesRect(), '#e0614a', '#fff');
+    drawButton('Hrát dál', quitNoRect(), '#5fd07a', '#123d1c');
+  }
 
   function muteVisible() { return state === 'menu' || state === 'aim' || state === 'place' || state === 'pause' || state === 'shot' || state === 'drop'; }
   function muteRect() {
@@ -4900,7 +4958,7 @@
     lock: function (force) { if (force) ZAMEK_NA = true; state = isUnlocked() ? state : 'lock'; return { state: state, keys: lockKeys() }; },
     rules: function () { return { rules: RULES, cfg: { voj: CFG.POCET_VOJACKU, tank: CFG.TANK_ZA_HRU }, practice: practice, trainer: trainer,
                                   trainLevel: trainLevel, level1: TEAMS[1].level, ui: UI, W: W, H: H, hudEdge: HUD_EDGE }; },
-    mrect: function (name, a, b) { return ({ tlvl: trainLvlRect, tback: trainBackRect, play: playBtnRect, train: trainBtnRect, rule: ruleStep, quit: coachQuitRect, over: overMenuRect, again: btnRect })[name](a, b); },
+    mrect: function (name, a, b) { return ({ tlvl: trainLvlRect, tback: trainBackRect, play: playBtnRect, train: trainBtnRect, rule: ruleStep, quit: coachQuitRect, qbtn: quitBtnRect, qyes: quitYesRect, qno: quitNoRect, over: overMenuRect, again: btnRect })[name](a, b); },
     killAll: function (team) { TEAMS[team].units.forEach(function (u) { u.alive = false; }); },
     fakeUA: function (ua) {                    // jen pro testování návodu na počítači
       UA = ua; IS_IOS = /iPad|iPhone|iPod/.test(ua); IS_ANDROID = /Android/i.test(ua);
@@ -4937,6 +4995,8 @@
                    zn: genZnalost, sm: genSvetMesto, cr: genCisRada, dz: genDetZnalost, crd: genCisRadaDet }[name];
       if (quiz) nextQuestion();
     },
+    resetSeen: function () { resetSeen(); return 'ok'; },
+    qIdent: function (q) { return qIdent(q); },
     sample: function (n, level) { var out = [], i; for (i = 0; i < n; i++) out.push(makeQuestion(level || 1)); return out; },
     adultData: function () { return { zn: ZN, sv: SV }; },
     levels: function () { return [TEAMS[0].level, TEAMS[1].level]; },
