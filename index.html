@@ -101,10 +101,11 @@
 
   var FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif';
   var GAME_NAME = 'ZÁSAH!';
-  var HUD_EDGE = 38;          // vzdálenost řádku s ovládáním od okraje hráče
+  var HUD_EDGE = 38;          // vzdálenost řádku s ovládáním od okraje hráče (na telefonu víc – dva řádky)
   var canvas = document.getElementById('hra');
   var ctx = canvas.getContext('2d');
   var W = 0, H = 0, R = 20;
+  var UI = 1, COMPACT = false;   // telefon: hra se kreslí jako na 520 px širokém displeji a zvětší se (UI = měřítko)
 
   function newTeam(name, color, dark, light, top) {
     return { name: name, color: color, dark: dark, light: light, top: top, units: [],
@@ -122,7 +123,7 @@
   var particles = [], tufts = [], craters = [];
   var placing = -1;             // kdo si právě rozestavuje vojáčky
   var winner = null, overReason = '';
-  var practice = false, trainer = null;     // trénink: jeden hráč (červený, dole) proti nečinným cílům
+  var practice = false, trainer = null, trainLevel = 1;     // trénink: jeden hráč (červený, dole) proti nečinným cílům
   var gameId = 0;
   var now = Date.now(), lastNow = now;
   var touchId = null, mouseIsDown = false;
@@ -146,11 +147,14 @@
   function lower(s) { return s.toLowerCase(); }
 
   function resize() {
-    var dpr = window.devicePixelRatio || 1;
-    W = window.innerWidth; H = window.innerHeight;
-    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var dpr = window.devicePixelRatio || 1, pw = window.innerWidth, ph = window.innerHeight;
+    UI = pw < 640 ? pw / 520 : 1;                  // úzký displej → virtuální šířka 520
+    W = pw / UI; H = ph / UI;
+    COMPACT = W < 640;
+    HUD_EDGE = COMPACT ? 96 : 38;
+    canvas.width = Math.round(pw * dpr); canvas.height = Math.round(ph * dpr);
+    canvas.style.width = pw + 'px'; canvas.style.height = ph + 'px';
+    ctx.setTransform(dpr * UI, 0, 0, dpr * UI, 0, 0);
     R = Math.max(15, Math.min(W, H) * CFG.VELIKOST_JEDNOTKY);
   }
 
@@ -292,9 +296,10 @@
       for (k = 0; k < us.length; k++) {
         var o = us[k]; if (o === u) continue;
         var dx = ux(u) - ux(o), dy = uy(u) - uy(o), d = Math.sqrt(dx * dx + dy * dy);
-        if (d < minD) {
+        var md = Math.max(minD, unitR(u) + unitR(o) + R * 0.4);   // tank je větší
+        if (d < md) {
           if (d < 0.5) { dx = 1; dy = 0; d = 1; }
-          clampToZone(u, ux(o) + dx / d * minD, uy(o) + dy / d * minD);
+          clampToZone(u, ux(o) + dx / d * md, uy(o) + dy / d * md);
           moved = true;
         }
       }
@@ -407,6 +412,7 @@
     applyProfiles();
     if (practice) {
       TEAMS[0].name = 'Cíle'; setupTargets();
+      TEAMS[1].level = trainLevel;
       trainer = { shots: 0, hits: 0, used: {}, tip: '' };
       toss.result = 1; current = 1;
       startPlacement(1);
@@ -429,6 +435,40 @@
                      angle: Math.PI / 2, deadAt: 0, tank: true, hp: CFG.TANK_PANCIR, driveAt: 0 });
     }
     for (k = 0; k < t.units.length; k++) spreadOut(t.units[k]);
+  }
+  function trainLvlRect(k) {
+    var w = Math.min(420, W - 40), h = 54, gap = 10, top = Math.max(150, H / 2 - (7 * (h + gap)) / 2 + 20);
+    return { x: W / 2 - w / 2, y: top + k * (h + gap), w: w, h: h };
+  }
+  function trainBackRect() { var r = trainLvlRect(6); return { x: W / 2 - 110, y: r.y + r.h + 26, w: 220, h: 56 }; }
+  function openTrainPick() { trainLevel = TEAMS[1].level || 1; state = 'trainpick'; sfx('click'); speak('Trénink. Vyber, jak těžké mají být otázky.'); }
+  function trainPickTap(p) {
+    var k;
+    for (k = 0; k < LEVELS.length; k++) {
+      if (inRect(p, trainLvlRect(k))) { trainLevel = k + 1; practice = true; newGame(); return; }
+    }
+    if (inRect(p, trainBackRect())) { state = 'menu'; sfx('click'); stopSpeech(); }
+  }
+  function drawTrainPick() {
+    var k, top = trainLvlRect(0).y, pb = trainBackRect(), pw = Math.min(480, W - 16);
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#1f2a14'; roundRect(W / 2 - pw / 2, top - 130, pw, pb.y + pb.h + 24 - (top - 130), 22); ctx.fill();
+    ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff'; fitText('Trénink pro 1 hráče', W / 2, top - 92, W - 40, 34, true);
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    fitText('Hraje ' + TEAMS[1].name + ' (dole). Vyber úroveň otázek:', W / 2, top - 50, W - 40, 19, false);
+    fitText('Úroveň se v tréninku nemění a do profilu se nepočítá.', W / 2, top - 24, W - 40, 15, false);
+    for (k = 0; k < LEVELS.length; k++) {
+      var r = trainLvlRect(k), mine = k + 1 === trainLevel;
+      ctx.fillStyle = mine ? '#f2c230' : 'rgba(0,0,0,0.45)'; roundRect(r.x, r.y, r.w, r.h, 16); ctx.fill();
+      ctx.strokeStyle = mine ? '#f2c230' : (k >= MAX_DITE ? 'rgba(255,170,90,0.7)' : 'rgba(255,255,255,0.55)'); ctx.lineWidth = 2; ctx.stroke();
+      ctx.textAlign = 'left'; ctx.fillStyle = mine ? '#3a2a00' : '#fff';
+      fitText((k + 1) + '  ' + LEVELS[k], r.x + 20, r.y + r.h / 2 + 1, r.w * 0.55, 22, true);
+      ctx.textAlign = 'right'; ctx.fillStyle = mine ? '#3a2a00' : 'rgba(255,255,255,0.7)';
+      fitText(k >= MAX_DITE ? 'pro dospělé' : 'pro děti', r.x + r.w - 18, r.y + r.h / 2 + 1, r.w * 0.35, 16, false);
+    }
+    drawOutlineBtn('Zpět', trainBackRect(), 22);
   }
   function quitPractice() {
     gameId++; practice = false; trainer = null; quiz = null; drag = null; shot = null; msg = null;
@@ -1726,6 +1766,7 @@
   // Zapíše odpověď a vrátí +1 (postup), −1 (sestup) nebo 0.
   function recordAnswer(t, ok) {
     var i, wrong = 0, lastWrong = 0, last, pr = teamProfile(t);
+    if (practice) { t.streak = ok ? (t.streak || 0) + 1 : 0; return 0; }   // trénink: pevná úroveň, profil se nemění
     t.streak = ok ? (t.streak || 0) + 1 : 0;
     if (pr) { pr.total++; if (ok) pr.ok++; if (t.streak > (pr.best || 0)) pr.best = t.streak; saveProfiles(); }
     t.hist.push(ok ? 1 : 0);
@@ -1926,7 +1967,14 @@
     return { x: W / 2 + l.x, y: H - fromEdge + l.y };
   }
   function ammoRects() {
-    var right = W / 2 - 14, bw = 86, gap = 8;
+    var right = COMPACT ? 231 : W / 2 - 14, bw = 86, gap = 8;
+    if (COMPACT) {                                   // telefon: tlačítka zbraní na středu, jméno pod nimi
+      return {
+        tank: { x: -231, y: -25, w: bw, h: 50 }, posily: { x: -231 + 94, y: -25, w: bw, h: 50 },
+        puska: { x: -231 + 188, y: -25, w: bw, h: 50 }, raketa: { x: -231 + 282, y: -25, w: bw, h: 50 },
+        minomet: { x: -231 + 376, y: -25, w: bw, h: 50 }
+      };
+    }
     return {
       posily: { x: right - 4 * bw - 3 * gap - 12, y: -25, w: bw, h: 50 },
       tank: { x: right - 5 * bw - 4 * gap - 12, y: -25, w: bw, h: 50 },
@@ -2080,10 +2128,11 @@
     if (state === 'drop') { dropUnit(p); return; }
     if (state === 'install') { installTap(p); return; }
     if (state === 'lock') { lockTap(p); return; }
+    if (state === 'trainpick') { trainPickTap(p); return; }
     if (state === 'menu') {
       if (canInstallHere() && inRect(p, installPillRect())) openInstall();
       else if (inRect(p, playBtnRect())) { practice = false; newGame(); }
-      else if (inRect(p, trainBtnRect())) { practice = true; newGame(); }
+      else if (inRect(p, trainBtnRect())) openTrainPick();
       else if (inRect(p, ruleStep(0, -1))) changeRule('voj', -1);
       else if (inRect(p, ruleStep(0, 1))) changeRule('voj', 1);
       else if (inRect(p, ruleStep(1, -1))) changeRule('tank', -1);
@@ -2117,7 +2166,7 @@
   function onDown(p) {
     unlockAudio();
     tapStart = null;
-    if (state === 'menu' || state === 'install' || state === 'lock' || state === 'pick' || state === 'edit' || state === 'over' || state === 'quiz' || state === 'confirm' || state === 'drop') { tapStart = p; return; }
+    if (state === 'menu' || state === 'install' || state === 'lock' || state === 'trainpick' || state === 'pick' || state === 'edit' || state === 'over' || state === 'quiz' || state === 'confirm' || state === 'drop') { tapStart = p; return; }
     if (state === 'place') {
       if (doneBtnHit(p) || (practice && inRect(p, coachQuitRect()))) { tapStart = p; return; }
       var pu = nearestUnit(placing, p, R * 2.6);
@@ -2177,7 +2226,7 @@
 
   function pt(t) {
     var r = canvas.getBoundingClientRect();
-    return { x: t.clientX - r.left, y: t.clientY - r.top };
+    return { x: (t.clientX - r.left) / UI, y: (t.clientY - r.top) / UI };
   }
   function findTouch(e) {
     var i, list = e.changedTouches;
@@ -2657,25 +2706,26 @@
 
   function hudFor(idx) {
     return function () {
-      var t = TEAMS[idx], us = t.units, k, x = -W / 2 + 16;
+      var t = TEAMS[idx], us = t.units, k, x = COMPACT ? -231 : -W / 2 + 16, ny = COMPACT ? 60 : 0;
       var myTurn = idx === current && state === 'aim';
       ctx.font = 'bold 20px ' + FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       ctx.fillStyle = myTurn || (idx === current && state === 'shot') ? '#fff' : 'rgba(255,255,255,0.65)';
-      fitText(t.name, x, 0, 96, 20, true);
+      fitText(t.name, x, ny, 96, 20, true);
       x += Math.min(96, ctx.measureText(t.name).width) + 12;
-      var need = 0, room = ammoRects().tank.x - 10 - x, sq;
+      var need = 0, room = (COMPACT ? 231 : ammoRects().tank.x - 10) - x, sq;
       for (k = 0; k < us.length; k++) need += us[k].tank ? 28 : 18;
       sq = need > room && room > 0 ? room / need : 1;            // hodně jednotek → menší puntíky
       for (k = 0; k < us.length; k++) {
         ctx.fillStyle = us[k].alive ? t.color : 'rgba(0,0,0,0.35)';
-        if (us[k].tank) { roundRect(x, -7 * sq, 22 * sq, 14 * sq, 4 * sq); ctx.fill(); x += 28 * sq; }
-        else { circle(x + 7 * sq, 0, 7 * sq); ctx.fill(); x += 18 * sq; }
+        if (us[k].tank) { roundRect(x, ny - 7 * sq, 22 * sq, 14 * sq, 4 * sq); ctx.fill(); x += 28 * sq; }
+        else { circle(x + 7 * sq, ny, 7 * sq); ctx.fill(); x += 18 * sq; }
       }
+      if (COMPACT) x = -60;                          // zásoby soupeře: na telefonu pod jménem, ve středu
       if (state === 'place') {
         if (idx === placing) drawButton('Hotovo', DONE_RECT);
         else {
           ctx.font = '18px ' + FONT; ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.textAlign = 'center';
-          ctx.fillText(t.placed ? 'Připraveno' : 'Počkej, soupeř rozestavuje…', 40, 0);
+          ctx.fillText(t.placed ? 'Připraveno' : 'Počkej, soupeř rozestavuje…', COMPACT ? 0 : 40, 0);
         }
         return;
       }
@@ -2740,7 +2790,8 @@
     ctx.fillStyle = 'rgba(15,20,10,0.85)'; roundRect(bx, 12, bw, bh, 14); ctx.fill();
     ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 2.5; ctx.stroke();
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#ffd23f'; ctx.font = 'bold 14px ' + FONT; ctx.fillText('TRENÉR RADÍ', bx + 14, 28);
+    ctx.fillStyle = '#ffd23f'; ctx.font = 'bold 14px ' + FONT;
+    ctx.fillText('TRENÉR RADÍ · otázky: ' + trainLevel + ' ' + LEVELS[trainLevel - 1], bx + 14, 28);
     ctx.fillStyle = '#fff'; ctx.font = '18px ' + FONT;
     for (i = 0; i < lines.length; i++) ctx.fillText(lines[i], bx + 14, 52 + i * 24);
   }
@@ -2793,11 +2844,14 @@
     drawOutlineBtn('Síň slávy', fameBtnRect(), 19);
     ctx.font = '19px ' + FONT; ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.textAlign = 'center';
     var fb = fameBtnRect(), li = Math.max(H * 0.74, fb.y + fb.h + 34);
-    ctx.fillText('Puška: polož prst na vojáčka a rychle trhni k nepříteli.', W / 2, li);
-    ctx.fillText('Raketa: letí přesně po tvém tahu.', W / 2, li + 28);
-    ctx.fillText('Minomet: natáhni prst dozadu jako prak a pusť.', W / 2, li + 56);
-    ctx.fillText('V dílně postavíš raketu, minomet i tank. Posily přivoláš padákem.', W / 2, li + 84);
-    ctx.fillText('Na začátku si každý rozestaví vojáčky ve svém pásu.', W / 2, li + 112);
+    var g = Math.min(28, (H - 58 - li) / 4);       // nízký displej → hustší řádky, příliš nízký → bez návodu
+    if (g >= 18) {
+      fitText('Puška: polož prst na vojáčka a rychle trhni k nepříteli.', W / 2, li, W - 24, 19, false);
+      fitText('Raketa: letí přesně po tvém tahu.', W / 2, li + g, W - 24, 19, false);
+      fitText('Minomet: natáhni prst dozadu jako prak a pusť.', W / 2, li + 2 * g, W - 24, 19, false);
+      fitText('V dílně postavíš raketu, minomet i tank. Posily přivoláš padákem.', W / 2, li + 3 * g, W - 24, 19, false);
+      fitText('Na začátku si každý rozestaví vojáčky ve svém pásu.', W / 2, li + 4 * g, W - 24, 19, false);
+    }
     ctx.font = '16px ' + FONT; ctx.fillStyle = 'rgba(255,255,255,0.6)';
     ctx.fillText(speechStatus(), W / 2, H - 30);
     if (state === 'menu') drawInstallPill();
@@ -2986,7 +3040,8 @@
     if (practice) {
       var acc = trainer && trainer.shots ? Math.round(100 * trainer.hits / trainer.shots) : 0;
       atTeamSide(1, H * 0.3, function () {
-        drawBox('Trénink splněn!', 'Výstřelů: ' + trainer.shots + ' · zásahů: ' + trainer.hits + ' (' + acc + ' %). Teď můžeš hrát naostro!', '#ffd23f', 1);
+        drawBox('Trénink splněn!', 'Výstřelů: ' + trainer.shots + ' · zásahů: ' + trainer.hits + ' (' + acc + ' %). Otázky: ' +
+                trainLevel + ' ' + LEVELS[trainLevel - 1] + '. Teď můžeš hrát naostro!', '#ffd23f', 1);
       });
       drawButton('Znovu', btnRect());
       drawOutlineBtn('Do menu', overMenuRect(), 22);
@@ -3173,7 +3228,7 @@
     }
     if (isDone && weapon === 'minomet') def.done();
     var lx = cx + h * 0.42;
-    ctx.font = 'bold 19px ' + FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.font = 'bold ' + (COMPACT ? 16 : 19) + 'px ' + FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     for (idx = 0; idx < parts.length; idx++) {
       var an = parts[idx].anchor;
       var col = idx < built ? '#7be495' : (idx === built ? 'rgba(255,221,85,' + (0.5 + 0.5 * blink) + ')' : 'rgba(255,255,255,0.5)');
@@ -4025,9 +4080,15 @@
     ctx.fillText('DÍLNA: ' + wp.title, W / 2, H * 0.05);
     ctx.font = '18px ' + FONT; ctx.fillStyle = 'rgba(255,255,255,0.75)';
     ctx.fillText(t.name + ' · hotovo ' + t.build[quiz.weapon] + ' z ' + wp.parts.length + ' dílů', W / 2, H * 0.085);
-    drawStars(30, H * 0.035, t.level, maxLevel(t.adult), 11);
-    ctx.font = 'bold 15px ' + FONT; ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.textAlign = 'left';
-    ctx.fillText('Úroveň ' + t.level + ': ' + LEVELS[t.level - 1], 19, H * 0.035 + 25);
+    if (COMPACT) {                                // telefon: úroveň pod nadpisem, ať se nepřekrývá
+      starsCentered(W / 2, H * 0.112, t.level, maxLevel(t.adult), 8);
+      ctx.font = 'bold 15px ' + FONT; ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.textAlign = 'center';
+      ctx.fillText('Úroveň ' + t.level + ': ' + LEVELS[t.level - 1], W / 2, H * 0.112 + 22);
+    } else {
+      drawStars(30, H * 0.035, t.level, maxLevel(t.adult), 11);
+      ctx.font = 'bold 15px ' + FONT; ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.textAlign = 'left';
+      ctx.fillText('Úroveň ' + t.level + ': ' + LEVELS[t.level - 1], 19, H * 0.035 + 25);
+    }
     ctx.textAlign = 'center';
     if (quiz.levelAt && now - quiz.levelAt < 4000) {
       var up = t.level > 1 && quiz.say.indexOf('Postupuješ') >= 0, pa = Math.min(1, (4000 - (now - quiz.levelAt)) / 400);
@@ -4038,9 +4099,11 @@
       ctx.globalAlpha = 1;
     }
 
-    drawBlueprint(quiz.weapon, W * 0.25, H * 0.12, H * 0.31, t.build[quiz.weapon], quiz.phase === 'done');
-    drawMechanic(W * 0.8, H * 0.38);
-    drawBubble(W * 0.6, H * 0.12, W * 0.4 - 16, quiz.say, W * 0.78, H * 0.38 - 46);
+    var bpTop = COMPACT ? H * 0.165 : H * 0.12, bpH = COMPACT ? Math.min(H * 0.29, W * 0.52) : H * 0.31, mechY = COMPACT ? H * 0.42 : H * 0.38;
+    drawBlueprint(quiz.weapon, COMPACT ? (quiz.weapon === 'tank' ? W * 0.29 : W * 0.2) : W * 0.25, bpTop, bpH, t.build[quiz.weapon], quiz.phase === 'done');
+    drawMechanic(W * 0.8, mechY);
+    if (COMPACT) drawBubble(W * 0.65, bpTop, W * 0.35 - 6, quiz.say, W * 0.78, mechY - 46);
+    else drawBubble(W * 0.6, H * 0.12, W * 0.4 - 16, quiz.say, W * 0.78, H * 0.38 - 46);
 
     if (quiz.phase === 'ask') {
       ctx.font = 'bold ' + (quiz.big ? 40 : 26) + 'px ' + FONT; ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
@@ -4113,6 +4176,7 @@
     if (state === 'menu') { drawMenu(); return; }
     if (state === 'install') { drawMenu(); drawInstall(); return; }
     if (state === 'lock') { drawLock(); return; }
+    if (state === 'trainpick') { drawMenu(); drawTrainPick(); return; }
     if (state === 'pick') { drawPick(); return; }
     if (state === 'edit') { drawEdit(); return; }
     if (state === 'quiz') { drawQuiz(); return; }
@@ -4376,8 +4440,9 @@
                                pill: installPillRect(), layout: state === 'install' ? installLayout() : null }; },
     openInstall: openInstall,
     lock: function (force) { if (force) ZAMEK_NA = true; state = isUnlocked() ? state : 'lock'; return { state: state, keys: lockKeys() }; },
-    rules: function () { return { rules: RULES, cfg: { voj: CFG.POCET_VOJACKU, tank: CFG.TANK_ZA_HRU }, practice: practice, trainer: trainer }; },
-    mrect: function (name, a, b) { return ({ play: playBtnRect, train: trainBtnRect, rule: ruleStep, quit: coachQuitRect, over: overMenuRect, again: btnRect })[name](a, b); },
+    rules: function () { return { rules: RULES, cfg: { voj: CFG.POCET_VOJACKU, tank: CFG.TANK_ZA_HRU }, practice: practice, trainer: trainer,
+                                  trainLevel: trainLevel, level1: TEAMS[1].level, ui: UI, W: W, H: H, hudEdge: HUD_EDGE }; },
+    mrect: function (name, a, b) { return ({ tlvl: trainLvlRect, tback: trainBackRect, play: playBtnRect, train: trainBtnRect, rule: ruleStep, quit: coachQuitRect, over: overMenuRect, again: btnRect })[name](a, b); },
     killAll: function (team) { TEAMS[team].units.forEach(function (u) { u.alive = false; }); },
     fakeUA: function (ua) {                    // jen pro testování návodu na počítači
       UA = ua; IS_IOS = /iPad|iPhone|iPod/.test(ua); IS_ANDROID = /Android/i.test(ua);
