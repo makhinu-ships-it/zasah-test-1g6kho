@@ -4537,6 +4537,24 @@
     }
     if (inRect(p, L.close) || !inRect(p, L)) { state = 'menu'; sfx('click'); }
   }
+  /* ===== Počítadlo otevření odkazu (GoatCounter) =====
+     Jen počet: jeden anonymní signál při otevření hry z odkazu v prohlížeči. Bez cookies, nic se neukládá
+     do zařízení, žádná data o hráčích ani o hraní. Nainstalovaná aplikace a hraní offline se nepočítají.
+     POCITADLO = jméno účtu na goatcounter.com (např. 'zasah'); prázdné = počítadlo je vypnuté. */
+  var POCITADLO = '';
+  function countUrl() {
+    if (!POCITADLO || isStandalone()) return null;
+    if (navigator.doNotTrack === '1' || window.doNotTrack === '1') return null;      // kdo si nepřeje, nepočítáme
+    var z = (location.search.match(/[?&]z=([a-z0-9_-]{1,20})/i) || [])[1];         // zdroj odkazu: ?z=ig, ?z=fb…
+    return 'https://' + POCITADLO + '.goatcounter.com/count?p=' + encodeURIComponent('/' + (z ? '?z=' + z.toLowerCase() : '')) +
+           '&t=' + encodeURIComponent(GAME_NAME) + '&r=' + encodeURIComponent(document.referrer || '') +
+           '&rnd=' + Math.random().toString(36).slice(2);
+  }
+  function countVisit() {
+    var url = countUrl();
+    if (!url || location.protocol !== 'https:') return;                            // ne při zkoušení na počítači
+    try { (new Image()).src = url; } catch (e) {}
+  }
   /* ===== O hře a soukromí (Gemma Games) ===== */
   var STUDIO = { name: 'Gemma Games', web: 'gemma.games', url: 'https://gemma.games', mail: 'info@gemma.games',
                  ig: '@gemma_games', igUrl: 'https://www.instagram.com/gemma_games/' };
@@ -4550,8 +4568,9 @@
     ['Co je ZÁSAH!', 'Hra pro dva hráče na jednom tabletu nebo telefonu. Míříš, stavíš zbraně a odpovídáš na otázky – ' +
                      'chytrá hlava vyhrává. Otázky se přizpůsobují úrovni každého hráče.'],
     ['Soukromí', 'Hra nesbírá žádné osobní údaje. Hráči, výsledky a nastavení zůstávají jen v tomto zařízení a smažou se ' +
-                 'spolu s hrou. Nejsou tu účty, reklamy ani sledování. Hru hostuje GitHub Pages, který jako každý webový ' +
-                 'server zpracovává IP adresy návštěvníků podle svých zásad.'],
+                 'spolu s hrou. ' + (POCITADLO ? 'Nejsou tu účty ani reklamy. Jen anonymně počítáme, kolikrát lidé hru ' +
+                 'otevřeli z odkazu (služba GoatCounter) – bez cookies a bez údajů o hráčích. ' : 'Nejsou tu účty, reklamy ani sledování. ') +
+                 'Hru hostuje GitHub Pages, který jako každý webový server zpracovává IP adresy návštěvníků podle svých zásad.'],
     ['Upozornění', 'Hra je zdarma a poskytuje se tak, jak je, bez záruky. Je pro děti od 4 let a jejich rodiče; ' +
                    'úrovně 5 až 7 mají otázky pro dospělé.'],
     ['Napište nám', 'Budeme moc rádi za vaše podněty ke zlepšení – co se líbí, co chybí nebo kde jste našli chybu. ' +
@@ -4851,6 +4870,7 @@
       } else { ctx.font = 'bold 34px ' + FONT; ctx.fillText(k.k, k.x + k.w / 2, k.y + k.h / 2 + 1); }
     }
   }
+  countVisit();
   if (!isUnlocked()) state = 'lock';
   else if (IN_APP && canInstallHere()) state = 'install';   // z Instagramu/Facebooku rovnou ukázat, jak hru otevřít
 
@@ -4872,6 +4892,7 @@
     openAbout: openAbout,
     openLevels: openLevels,
     openHowto: openHowto,
+    counter: function (name) { if (name !== undefined) POCITADLO = name; return { name: POCITADLO, url: countUrl() }; },
     howto: function () { return { layout: state === 'howto' ? howtoLayout() : null, page: howtoPage, btn: howtoBtnRect(), logo: menuLogoRect() }; },
     lvlwin: function () { return { layout: state === 'levels' ? levelsLayout() : null, link: levelsLinkRect(), logo: STUDIO_LOGO.naturalWidth }; },
     about: function () { return { layout: state === 'about' ? aboutLayout() : null, link: aboutLinkRect() }; },
