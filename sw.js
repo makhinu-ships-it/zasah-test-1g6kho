@@ -1,7 +1,7 @@
 /* ZÁSAH! – service worker: hra funguje i bez internetu.
    Když je síť, bere se vždy nejnovější verze; bez sítě se použije uložená.
    VERZE se mění automaticky skriptem verze.py při každé úpravě hry. */
-var VERZE = 'bojovka-08ead9ce64';
+var VERZE = 'bojovka-103c8c089b';
 var SOUBORY = [
   './',
   'index.html',
@@ -10,7 +10,8 @@ var SOUBORY = [
   'ikony/ikona-180.png',
   'ikony/ikona-192.png',
   'ikony/ikona-512.png',
-  'ikony/ikona-maskable-512.png'
+  'ikony/ikona-maskable-512.png',
+  'ikony/gemma-games.png'
 ];
 
 self.addEventListener('install', function (e) {

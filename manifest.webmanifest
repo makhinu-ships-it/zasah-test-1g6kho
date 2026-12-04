@@ -1,7 +1,7 @@
 {
   "name": "ZÁSAH!",
   "short_name": "ZÁSAH!",
-  "description": "Znalost rozhoduje. Hra pro dva na jednom tabletu.",
+  "description": "Chytrá hlava vyhrává. Hra pro dva na jednom tabletu.",
   "lang": "cs",
   "start_url": "./",
   "scope": "./",
