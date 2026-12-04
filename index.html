@@ -2134,6 +2134,7 @@
   function playBtnRect() { var bw = 260, bh = 80; return { x: W / 2 - bw / 2, y: menuTop() + 124, w: bw, h: bh }; }
   function trainBtnRect() { var p = playBtnRect(); return { x: W / 2 - 130, y: p.y + p.h + 16, w: 260, h: 54 }; }
   function fameBtnRect() { var t = trainBtnRect(), w = Math.min(200, (W - 44) / 2); return { x: W / 2 + 6, y: t.y + t.h + 14, w: w, h: 48 }; }
+  function howtoBtnRect() { var f = fameBtnRect(), w = Math.min(300, W - 40); return { x: W / 2 - w / 2, y: f.y + f.h + 14, w: w, h: 52 }; }
   function overMenuRect() { return { x: W / 2 - 130, y: H / 2 + 62, w: 260, h: 56 }; }
   function slotRect(i) {
     var w = Math.min(300, (W - 48) / 2), h = 170;
@@ -2262,10 +2263,13 @@
     if (state === 'install') { installTap(p); return; }
     if (state === 'about') { aboutTap(p); return; }
     if (state === 'levels') { levelsTap(p); return; }
+    if (state === 'howto') { howtoTap(p); return; }
     if (state === 'lock') { lockTap(p); return; }
     if (state === 'trainpick') { trainPickTap(p); return; }
     if (state === 'menu') {
       if (canInstallHere() && inRect(p, installPillRect())) openInstall();
+      else if (inRect(p, menuLogoRect())) openLink(STUDIO.igUrl);
+      else if (inRect(p, howtoBtnRect())) openHowto();
       else if (inRect(p, playBtnRect())) { practice = false; newGame(); }
       else if (inRect(p, trainBtnRect())) openTrainPick();
       else if (inRect(p, ruleStep(0, -1))) changeRule('voj', -1);
@@ -2304,7 +2308,7 @@
     unlockAudio();
     tapStart = null;
     if (muteVisible() && inRect(p, muteRect())) { tapStart = p; return; }
-    if (state === 'menu' || state === 'install' || state === 'about' || state === 'levels' || state === 'lock' || state === 'trainpick' || state === 'pick' || state === 'edit' || state === 'over' || state === 'quiz' || state === 'confirm' || state === 'drop') { tapStart = p; return; }
+    if (state === 'menu' || state === 'install' || state === 'about' || state === 'levels' || state === 'howto' || state === 'lock' || state === 'trainpick' || state === 'pick' || state === 'edit' || state === 'over' || state === 'quiz' || state === 'confirm' || state === 'drop') { tapStart = p; return; }
     if (state === 'place') {
       if (doneBtnHit(p) || (practice && inRect(p, coachQuitRect()))) { tapStart = p; return; }
       var pu = nearestUnit(placing, p, R * 2.6);
@@ -2897,6 +2901,9 @@
     ctx.fillStyle = 'rgba(255,255,255,0.8)';
     ctx.fillText(practice ? 'Trénink' : 'Kolo ' + Math.min(round, CFG.MAX_KOL) + ' / ' + CFG.MAX_KOL, 0, 0);
     ctx.restore();
+    ctx.save(); ctx.translate(W - 22, H / 2); ctx.rotate(Math.PI / 2); ctx.globalAlpha = 0.8;
+    drawStudioMark(0, 0, 24);                     // jen logo, bez odkazu – ať se ve hře nic neproklikává
+    ctx.restore();
     if (practice) drawCoach();
   }
 
@@ -2968,8 +2975,8 @@
     drawField();
     ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(0, 0, W, H);
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    var lh = COMPACT ? 34 : 42, ty = Math.max(H * 0.1, 16 + lh + 54);
-    drawStudioMark(W / 2, 16 + lh / 2, lh);
+    var lr = menuLogoRect(), lh = lr.h, ty = Math.max(H * 0.1, 16 + lh + 54);
+    drawStudioMark(W / 2, lr.y + lh / 2, lh);
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = '#fff'; fitText(GAME_NAME, W / 2, ty, W - 40, 72, true);
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
@@ -2983,16 +2990,13 @@
     drawOutlineBtn('Trénink pro 1 hráče', trainBtnRect(), 21);
     drawOutlineBtn('Vyzkoušet hlas', voiceBtnRect(), 19);
     drawOutlineBtn('Síň slávy', fameBtnRect(), 19);
-    ctx.font = '19px ' + FONT; ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.textAlign = 'center';
-    var fb = fameBtnRect(), li = Math.max(H * 0.74, fb.y + fb.h + 34);
-    var g = Math.min(28, (H - 96 - li) / 4);       // nízký displej → hustší řádky, příliš nízký → bez návodu
-    if (g >= 18) {
-      fitText('Puška: polož prst na vojáčka a rychle trhni k nepříteli.', W / 2, li, W - 24, 19, false);
-      fitText('Raketa: letí přesně po tvém tahu.', W / 2, li + g, W - 24, 19, false);
-      fitText('Minomet: natáhni prst dozadu jako prak a pusť.', W / 2, li + 2 * g, W - 24, 19, false);
-      fitText('V dílně postavíš raketu, minomet i tank. Posily přivoláš padákem.', W / 2, li + 3 * g, W - 24, 19, false);
-      fitText('Na začátku si každý rozestaví vojáčky ve svém pásu.', W / 2, li + 4 * g, W - 24, 19, false);
-    }
+    var hb = howtoBtnRect();
+    ctx.fillStyle = 'rgba(255,210,63,0.16)'; roundRect(hb.x, hb.y, hb.w, hb.h, 16); ctx.fill();
+    ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.fillStyle = '#ffd23f'; circle(hb.x + 30, hb.y + hb.h / 2, 13); ctx.fill();
+    ctx.fillStyle = '#1f2a14'; ctx.font = 'bold 18px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('?', hb.x + 30, hb.y + hb.h / 2 + 1);
+    ctx.fillStyle = '#fff'; fitText('Jak hrát ZÁSAH!', hb.x + hb.w / 2 + 14, hb.y + hb.h / 2 + 1, hb.w - 70, 21, true);
     ctx.font = '16px ' + FONT; ctx.fillStyle = 'rgba(255,255,255,0.6)';
     fitText(speechStatus(), W / 2, H - 72, W - 24, 16, false);
     drawAboutLink();
@@ -3015,6 +3019,12 @@
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = '#fff'; fitText(label + ': ' + val, cx, r.y + 22, tw, 22, true);
     ctx.fillStyle = 'rgba(255,255,255,0.65)'; fitText(note, cx, r.y + 44, tw, 13, false);
+  }
+  function drawSmallBtn(label, r) {            // obrysové tlačítko s textem, který se vejde
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'; roundRect(r.x, r.y, r.w, r.h, 16); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    fitText(label, r.x + r.w / 2, r.y + r.h / 2 + 1, r.w - 20, 21, true);
   }
   function drawOutlineBtn(label, r, size) {
     ctx.fillStyle = 'rgba(0,0,0,0.35)'; roundRect(r.x, r.y, r.w, r.h, 16); ctx.fill();
@@ -4319,6 +4329,7 @@
     if (state === 'install') { drawMenu(); drawInstall(); return; }
     if (state === 'about') { drawMenu(); drawAbout(); return; }
     if (state === 'levels') { drawMenu(); drawLevels(); return; }
+    if (state === 'howto') { drawMenu(); drawHowto(); return; }
     if (state === 'lock') { drawLock(); return; }
     if (state === 'trainpick') { drawMenu(); drawTrainPick(); return; }
     if (state === 'pick') { drawPick(); return; }
@@ -4526,7 +4537,11 @@
     if (inRect(p, L.close) || !inRect(p, L)) { state = 'menu'; sfx('click'); }
   }
   /* ===== O hře a soukromí (Gemma Games) ===== */
-  var STUDIO = { name: 'Gemma Games', web: 'gemma.games', url: 'https://gemma.games', mail: 'info@gemma.games' };
+  var STUDIO = { name: 'Gemma Games', web: 'gemma.games', url: 'https://gemma.games', mail: 'info@gemma.games',
+                 ig: '@gemma_games', igUrl: 'https://www.instagram.com/gemma_games/' };
+  function openLink(url) { sfx('click'); try { window.open(url, '_blank'); } catch (e) { location.href = url; } }
+  function logoW(h) { return STUDIO_LOGO.naturalWidth ? h * STUDIO_LOGO.naturalWidth / STUDIO_LOGO.naturalHeight : h * 3.1; }
+  function menuLogoRect() { var h = COMPACT ? 34 : 42, w = logoW(h); return { x: W / 2 - w / 2, y: 16, w: w, h: h }; }
   var STUDIO_LOGO = new Image();                // logo upravené pro tmavé pozadí (bílé písmo, průhledné pozadí)
   STUDIO_LOGO.onload = function () { if (state === 'menu') draw(); };
   STUDIO_LOGO.src = 'ikony/gemma-games.png';
@@ -4538,7 +4553,8 @@
                  'server zpracovává IP adresy návštěvníků podle svých zásad.'],
     ['Upozornění', 'Hra je zdarma a poskytuje se tak, jak je, bez záruky. Je pro děti od 4 let a jejich rodiče; ' +
                    'úrovně 5 až 7 mají otázky pro dospělé.'],
-    ['Napište nám', 'Budeme moc rádi za vaše podněty ke zlepšení – co se líbí, co chybí nebo kde jste našli chybu.']
+    ['Napište nám', 'Budeme moc rádi za vaše podněty ke zlepšení – co se líbí, co chybí nebo kde jste našli chybu. ' +
+                    'Novinky najdete na Instagramu @gemma_games.']
   ];
   function drawStudioMark(cx, cy, h) {          // logo studia, nebo jeho jméno, když logo není
     if (STUDIO_LOGO && STUDIO_LOGO.complete && STUDIO_LOGO.naturalWidth) {
@@ -4568,6 +4584,83 @@
     ctx.fillText('i', r.x + 24, cy + 1);
     ctx.fillStyle = '#fff'; ctx.textAlign = 'left';
     fitText('O hře a soukromí', r.x + 44, cy + 1, r.w - 56, 17, true);
+  }
+  /* --- okno „Jak hrát ZÁSAH!“ – několik stránek, listuje se tlačítky --- */
+  var HOWTO = [
+    { head: 'Cíl a začátek', items: [
+      'Hrají dva na jednom tabletu. Modrý sedí nahoře, Červený dole – tablet leží mezi vámi.',
+      'Cíl: zničit všechny vojáčky soupeře. Když po 10 kolech oba ještě bojujete, vyhrává ten, komu zbylo víc jednotek.',
+      'Na začátku los určí, kdo začíná. Každý si prstem rozestaví vojáčky ve svém pásu a stiskne Hotovo.',
+      'Prostředek hřiště je území nikoho. Počet vojáčků a tanků nastavíš v menu.'] },
+    { head: 'Střelba', items: [
+      'Hrajete na střídačku, na tahu máš jeden výstřel. Zbraň vybereš tlačítky ve svém pásu.',
+      'Puška – máš ji vždycky: polož prst na vojáčka a rychle trhni směrem k nepříteli. Na pomalý tah máš ještě jeden pokus, pak hraje soupeř.',
+      'Raketa letí přesně po dráze tvého prstu – můžeš s ní i zatočit.',
+      'Minomet: polož prst na vojáčka, natáhni ho dozadu jako prak a pusť. Čím víc natáhneš, tím dál mina dopadne. Výbuch zasáhne i okolí.'] },
+    { head: 'Dílna a otázky', items: [
+      'Raketu, minomet, tank i posily postavíš v dílně. Ťukni na tlačítko zbraně a odpovídej na otázky technika Šroubka.',
+      'Každá správná odpověď přidá jeden díl, pět dílů = hotovo. Chyba nevadí – přijde jiná otázka a postavené díly ti zůstanou.',
+      'Raketa a minomet dají 2 náboje. Posily jsou výsadkář, který seskočí do tvého pásu (2× za hru).',
+      'Tank má pancíř a střílí z děla. Na hřišti můžeš mít jen jeden.',
+      'Dílna tah nespotřebuje – když zbraň dostavíš, hned můžeš střílet.'] },
+    { head: 'Tipy', items: [
+      'Otázky se přizpůsobují úrovni hráče. Doporučený věk najdeš v menu pod „Úrovně podle věku“.',
+      'Trénink pro 1 hráče: střílíš na cíle, které neodpovídají palbou, a trenér radí, co zkusit.',
+      'Vytvoř si profil hráče – hra si pamatuje úroveň, výhry i nejdelší řadu správných odpovědí (Síň slávy).',
+      'Technik Šroubek otázky předčítá. Reproduktorem vlevo nahoře zvuk vypneš.'] }
+  ];
+  var howtoPage = 0;
+  function howtoLayout() {
+    var pw = Math.min(640, W - 24), px = (W - pw) / 2, fs, i, k, y, pages, maxY, ph, py, lh;
+    for (fs = 20; fs >= 13; fs--) {
+      lh = Math.round(fs * 1.32); pages = []; maxY = 0;
+      ctx.font = fs + 'px ' + FONT;
+      for (i = 0; i < HOWTO.length; i++) {
+        var items = [];
+        y = 128;
+        for (k = 0; k < HOWTO[i].items.length; k++) {
+          var lines = wrapText(HOWTO[i].items[k], pw - 48 - 30);
+          items.push({ y: y, lines: lines });
+          y += lines.length * lh + 14;
+        }
+        pages.push(items); maxY = Math.max(maxY, y);
+      }
+      ph = maxY + 10 + 56 + 22;
+      if (ph <= H - 20) break;
+    }
+    py = Math.max(10, (H - ph) / 2);
+    var bw = Math.min(220, (pw - 60) / 2), by = py + ph - 22 - 56;
+    return { x: px, y: py, w: pw, h: ph, fs: fs, lh: lh, items: pages[howtoPage],
+             prev: { x: px + pw / 2 - 10 - bw, y: by, w: bw, h: 56 }, next: { x: px + pw / 2 + 10, y: by, w: bw, h: 56 } };
+  }
+  function drawHowto() {
+    var L = howtoLayout(), pg = HOWTO[howtoPage], i, k, it, last = howtoPage === HOWTO.length - 1;
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#1f2a14'; roundRect(L.x, L.y, L.w, L.h, 22); ctx.fill();
+    ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff'; fitText('Jak hrát ZÁSAH!', L.x + L.w / 2, L.y + 42, L.w - 40, 30, true);
+    for (i = 0; i < HOWTO.length; i++) {                       // tečky stránek
+      ctx.fillStyle = i === howtoPage ? '#ffd23f' : 'rgba(255,255,255,0.3)';
+      circle(L.x + L.w / 2 + (i - (HOWTO.length - 1) / 2) * 20, L.y + 72, 5); ctx.fill();
+    }
+    ctx.fillStyle = '#ffd23f'; fitText((howtoPage + 1) + '. ' + pg.head, L.x + L.w / 2, L.y + 102, L.w - 40, L.fs + 4, true);
+    ctx.textAlign = 'left';
+    for (i = 0; i < L.items.length; i++) {
+      it = L.items[i];
+      ctx.fillStyle = '#ffd23f'; circle(L.x + 34, L.y + it.y + L.lh / 2, 4.5); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = L.fs + 'px ' + FONT;
+      for (k = 0; k < it.lines.length; k++) ctx.fillText(it.lines[k], L.x + 50, L.y + it.y + k * L.lh + L.lh / 2);
+    }
+    drawSmallBtn(howtoPage === 0 ? 'Zavřít' : '‹ Zpět', L.prev);
+    drawButton(last ? 'Rozumím' : 'Další ›', L.next);
+  }
+  function openHowto() { howtoPage = 0; state = 'howto'; sfx('click'); stopSpeech(); }
+  function howtoTap(p) {
+    var L = howtoLayout();
+    if (inRect(p, L.next)) { sfx('click'); if (howtoPage < HOWTO.length - 1) howtoPage++; else state = 'menu'; return; }
+    if (inRect(p, L.prev)) { sfx('click'); if (howtoPage > 0) howtoPage--; else state = 'menu'; return; }
+    if (!inRect(p, L)) { state = 'menu'; sfx('click'); }
   }
   /* --- okno „Doporučený věk pro úrovně“ --- */
   var LEVEL_INFO = [
@@ -4654,11 +4747,12 @@
       if (ph <= H - 20) break;
     }
     py = Math.max(10, (H - ph) / 2);
-    var bw = Math.min(240, (pw - 60) / 2);
+    var bw = Math.min(180, (pw - 48 - 20) / 3), bx = px + pw / 2 - (3 * bw + 20) / 2;
     for (i = 0; i < secs.length; i++) secs[i].y += py;
     return { x: px, y: py, w: pw, h: ph, fs: fs, lh: lh, secs: secs, contactY: contactY + py,
-             mail: { x: px + pw / 2 - 10 - bw, y: btnY + py, w: bw, h: 56 },
-             web: { x: px + pw / 2 + 10, y: btnY + py, w: bw, h: 56 },
+             mail: { x: bx, y: btnY + py, w: bw, h: 56 },
+             web: { x: bx + bw + 10, y: btnY + py, w: bw, h: 56 },
+             ig: { x: bx + 2 * (bw + 10), y: btnY + py, w: bw, h: 56 },
              close: { x: px + pw / 2 - 110, y: closeY + py, w: 220, h: 54 } };
   }
   function drawAbout() {
@@ -4677,16 +4771,18 @@
       for (k = 0; k < sc.lines.length; k++) ctx.fillText(sc.lines[k], L.x + 24, sc.y + L.fs + 10 + k * L.lh + L.lh / 2);
     }
     ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    fitText(STUDIO.name + ' · ' + STUDIO.web + ' · ' + STUDIO.mail, L.x + L.w / 2, L.contactY + 14, L.w - 40, L.fs, true);
-    drawButton('Napsat e-mail', L.mail);
-    drawOutlineBtn(STUDIO.web, L.web, 21);
+    fitText(STUDIO.web + ' · ' + STUDIO.mail + ' · Instagram ' + STUDIO.ig, L.x + L.w / 2, L.contactY + 14, L.w - 40, L.fs, true);
+    drawButton('E-mail', L.mail);
+    drawSmallBtn(STUDIO.web, L.web);
+    drawSmallBtn('Instagram', L.ig);
     drawOutlineBtn('Zavřít', L.close, 22);
   }
   function openAbout() { state = 'about'; sfx('click'); stopSpeech(); }
   function aboutTap(p) {
     var L = aboutLayout();
     if (inRect(p, L.mail)) { sfx('click'); location.href = 'mailto:' + STUDIO.mail + '?subject=' + encodeURIComponent('ZÁSAH! – podnět'); return; }
-    if (inRect(p, L.web)) { sfx('click'); window.open(STUDIO.url, '_blank'); return; }
+    if (inRect(p, L.web)) { openLink(STUDIO.url); return; }
+    if (inRect(p, L.ig)) { openLink(STUDIO.igUrl); return; }
     if (inRect(p, L.close) || !inRect(p, L)) { state = 'menu'; sfx('click'); }
   }
   /* ===== Zámek testovací verze: na veřejné adrese chce hra kód ===== */
@@ -4774,6 +4870,8 @@
     openInstall: openInstall,
     openAbout: openAbout,
     openLevels: openLevels,
+    openHowto: openHowto,
+    howto: function () { return { layout: state === 'howto' ? howtoLayout() : null, page: howtoPage, btn: howtoBtnRect(), logo: menuLogoRect() }; },
     lvlwin: function () { return { layout: state === 'levels' ? levelsLayout() : null, link: levelsLinkRect(), logo: STUDIO_LOGO.naturalWidth }; },
     about: function () { return { layout: state === 'about' ? aboutLayout() : null, link: aboutLinkRect() }; },
     mute: function () { return { muted: muted, rect: muteRect(), visible: muteVisible() }; },
