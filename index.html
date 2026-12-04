@@ -49,7 +49,7 @@
     MINOMET_TAH: 130,         // px – o kolik natáhnout prst dozadu pro plnou sílu
     MINOMET_MIN: 3.5,         // nejkratší dopad (× velikost jednotky) – těsně před vlastní vojáky
     MINOMET_MAX: 1.05,        // nejdelší dopad (× výška hřiště) – za hřiště na druhé straně
-    MINOMET_VYBUCH: 2.5,      // poloměr výbuchu miny (× velikost jednotky)
+    MINOMET_VYBUCH: 3.3,      // poloměr výbuchu miny (× velikost jednotky); průměr ≈ šířka „ZÁ“ v nadpisu
     MINOMET_ODHAD: 0.5,       // průměr kruhu odhadu dopadu (× šířka hřiště)
     MINOMET_ODHAD_POSUN: 0.6, // jak moc může být střed kruhu posunutý od skutečného dopadu (× poloměr kruhu)
     NABOJE_ZA_KVIZ: 2,        // kolik nábojů dostane hráč za postavenou raketu / minomet
@@ -654,7 +654,7 @@
             if (hitUnit(enemy[k], 2)) kills++; else armored = enemy[k];
           }
         }
-        craters.push({ x: s.tx, y: s.ty });
+        craters.push({ x: s.tx, y: s.ty, r: blast });   // spálená plocha ukazuje skutečný dosah výbuchu
         boom(s.tx, s.ty, 1.6);
         particles.push({ x: s.tx, y: s.ty, vx: 0, vy: 0, life: 0, max: 0.5, color: 'ring', size: blast });
         sfx('hit');
@@ -2511,6 +2511,7 @@
     ctx.stroke();
     for (i = 0; i < craters.length; i++) {
       var c = craters[i];
+      if (c.r) { ctx.fillStyle = 'rgba(50,35,15,0.2)'; circle(c.x, c.y, c.r); ctx.fill(); }
       ctx.fillStyle = 'rgba(60,40,20,0.45)'; ellipse(c.x, c.y, R * 1.5, R * 1.2); ctx.fill();
       ctx.fillStyle = 'rgba(30,20,10,0.4)'; ellipse(c.x, c.y, R * 0.8, R * 0.6); ctx.fill();
     }
@@ -4588,14 +4589,14 @@
   /* --- okno „Jak hrát ZÁSAH!“ – několik stránek, listuje se tlačítky --- */
   var HOWTO = [
     { head: 'Cíl a začátek', items: [
-      'Hrají dva na jednom tabletu. Modrý sedí nahoře, Červený dole – tablet leží mezi vámi.',
-      'Cíl: zničit všechny vojáčky soupeře. Když po 10 kolech oba ještě bojujete, vyhrává ten, komu zbylo víc jednotek.',
+      'Hrají dva na jednom zařízení. Zařízení není potřeba otáčet, pouze jej umísti mezi hráče. Modrý hraje nahoře, Červený dole.',
+      'Cíl: zničit všechny jednotky soupeře. Když po 10 kolech oba ještě bojujete, vyhrává ten, komu zbylo víc jednotek.',
       'Na začátku los určí, kdo začíná. Každý si prstem rozestaví vojáčky ve svém pásu a stiskne Hotovo.',
       'Prostředek hřiště je území nikoho. Počet vojáčků a tanků nastavíš v menu.'] },
     { head: 'Střelba', items: [
-      'Hrajete na střídačku, na tahu máš jeden výstřel. Zbraň vybereš tlačítky ve svém pásu.',
+      'Hrajete na střídačku, na tahu máš jeden výstřel. Typ střelby vybereš tlačítky ve svém pásu.',
       'Puška – máš ji vždycky: polož prst na vojáčka a rychle trhni směrem k nepříteli. Na pomalý tah máš ještě jeden pokus, pak hraje soupeř.',
-      'Raketa letí přesně po dráze tvého prstu – můžeš s ní i zatočit.',
+      'Raketa letí přesně po dráze tvého prstu. Raketu můžeš poslat pomaleji a můžeš s ní i zatočit. Raketa letí tak daleko, kam ji pošleš.',
       'Minomet: polož prst na vojáčka, natáhni ho dozadu jako prak a pusť. Čím víc natáhneš, tím dál mina dopadne. Výbuch zasáhne i okolí.'] },
     { head: 'Dílna a otázky', items: [
       'Raketu, minomet, tank i posily postavíš v dílně. Ťukni na tlačítko zbraně a odpovídej na otázky technika Šroubka.',

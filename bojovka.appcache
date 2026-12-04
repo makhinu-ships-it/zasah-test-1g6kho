@@ -1,6 +1,6 @@
 CACHE MANIFEST
 # Offline režim pro starší iPady (iOS 9), které neumí service worker.
-# verze 140a09b2fa
+# verze 31bdee724d
 
 CACHE:
 index.html
