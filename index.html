@@ -190,7 +190,16 @@
       o.start(t0); o.stop(t0 + dur + 0.02);
     } catch (e) {}
   }
+  /* --- ztlumení: vypne zvuky i automatické předčítání (tlačítko s reproduktorem) --- */
+  var muted = false;
+  try { muted = window.localStorage.getItem('zasah.zvuk') === 'vyp'; } catch (e) {}
+  function toggleMute() {
+    muted = !muted;
+    try { window.localStorage.setItem('zasah.zvuk', muted ? 'vyp' : 'zap'); } catch (e) {}
+    if (muted) stopSpeech(); else { sfx('click'); speak('Zvuk zapnutý.'); }
+  }
   function sfx(kind, dur) {
+    if (muted) return;
     if (kind === 'shot') tone(1400, 300, 0.12, 'square', 0.12);
     else if (kind === 'launch') tone(120, 420, 0.9, 'sawtooth', 0.08);
     else if (kind === 'mortar') { tone(140, 60, 0.18, 'square', 0.2); tone(1600, 500, dur || 1, 'sine', 0.05, 0.15); }
@@ -222,13 +231,14 @@
   }
   if (speechOk) { pickVoice(); try { window.speechSynthesis.onvoiceschanged = pickVoice; } catch (e) {} }
   function speechStatus() {
+    if (muted) return 'Zvuk je vypnutý – zapneš ho reproduktorem vlevo nahoře';
     if (!speechOk) return 'Předčítání: tento prohlížeč ho neumí';
     if (voiceCs) return 'Hlas: ' + voiceCs.name + ' (' + voiceCs.lang + ')';
     if (voicesCount > 0) return 'Český hlas nenalezen – Nastavení › Obecné › Zpřístupnění › Řeč › Hlasy';
     return 'Hlas: zatím neznámý – zkus „Vyzkoušet hlas“';
   }
-  function speakList(list) {
-    if (!speechOk) return;
+  function speakList(list, force) {         // force = hráč si čtení vyžádal sám (funguje i při ztlumení)
+    if (!speechOk || (muted && !force)) return;
     var ss = window.speechSynthesis, busy = false;
     if (!voiceCs) pickVoice();
     if (speechTimer) { clearTimeout(speechTimer); speechTimer = null; }
@@ -262,7 +272,7 @@
   }
   function testVoice() {
     pickVoice();
-    speak('Ahoj! Já jsem technik Šroubek. Slyšíš mě?');
+    speakList([{ text: 'Ahoj! Já jsem technik Šroubek. Slyšíš mě?' }], true);
   }
 
   /* ===== Hra ===== */
@@ -1828,7 +1838,7 @@
     return q;
   }
 
-  function readQuestion(prefix) {
+  function readQuestion(prefix, force) {
     var qz = quiz, id = qz.qid, list = [], i;
     if (prefix) list.push({ text: prefix });
     list.push({ text: qz.sayQ });
@@ -1840,7 +1850,7 @@
                     end: function () { if (quiz === qz && qz.qid === id && qz.reading === k) qz.reading = -1; } });
       })(i);
     }
-    speakList(list);
+    speakList(list, force);
   }
   function nextQuestion(prefix) {
     curLevel = TEAMS[quiz.team].level;
@@ -1952,7 +1962,7 @@
     if (inRect(l, L.back)) { closeQuiz(false); return; }
     if (inRect(l, L.speak)) {
       if (!speechOk) { quiz.say = 'Tento prohlížeč neumí předčítat.'; return; }
-      readQuestion(); return;
+      readQuestion(null, true); return;
     }
     for (i = 0; i < 3; i++) { if (inRect(l, L.btns[i])) { quizAnswer(i); return; } }
   }
@@ -2114,6 +2124,7 @@
 
   // Tlačítka reagují až na puštění prstu (iOS pak povolí zvuk i předčítání).
   function handleTap(p) {
+    if (muteVisible() && inRect(p, muteRect())) { toggleMute(); return; }
     if (state === 'place') {
       if (practice && inRect(p, coachQuitRect())) quitPractice();
       else if (doneBtnHit(p)) finishPlacement();
@@ -2166,6 +2177,7 @@
   function onDown(p) {
     unlockAudio();
     tapStart = null;
+    if (muteVisible() && inRect(p, muteRect())) { tapStart = p; return; }
     if (state === 'menu' || state === 'install' || state === 'lock' || state === 'trainpick' || state === 'pick' || state === 'edit' || state === 'over' || state === 'quiz' || state === 'confirm' || state === 'drop') { tapStart = p; return; }
     if (state === 'place') {
       if (doneBtnHit(p) || (practice && inRect(p, coachQuitRect()))) { tapStart = p; return; }
@@ -2854,7 +2866,7 @@
     }
     ctx.font = '16px ' + FONT; ctx.fillStyle = 'rgba(255,255,255,0.6)';
     ctx.fillText(speechStatus(), W / 2, H - 30);
-    if (state === 'menu') drawInstallPill();
+    if (state === 'menu') { drawInstallPill(); drawMuteBtn(); }
   }
 
   function drawRule(i, label, val, note) {        // řádek pravidla: [−]  Vojáčci 4  [+]
@@ -4195,6 +4207,7 @@
     drawParticles();
     drawHud();
     drawMsg();
+    drawMuteBtn();
     if (state === 'place' && (!msg || now > msg.until)) {
       atTeamSide(placing, H * CFG.ZONA_HRACE + 40, function () {
         ctx.font = 'bold 20px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -4249,6 +4262,30 @@
     }
   } catch (e) {}
 
+  function muteVisible() { return state === 'menu' || state === 'aim' || state === 'place' || state === 'pause' || state === 'shot' || state === 'drop'; }
+  function muteRect() {
+    if (state === 'menu') return { x: 14, y: 14, w: 46, h: 46 };
+    return { x: 4, y: H / 2 + 62, w: 40, h: 40 };      // ve hře: levý okraj, pod „Kolo“
+  }
+  function drawMuteBtn() {
+    if (!muteVisible()) return;
+    var r = muteRect(), cx = r.x + r.w / 2, cy = r.y + r.h / 2, k = r.w / 46;
+    ctx.fillStyle = muted ? 'rgba(120,20,10,0.75)' : 'rgba(0,0,0,0.45)'; circle(cx, cy, r.w / 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.moveTo(cx - 13 * k, cy - 5 * k); ctx.lineTo(cx - 7 * k, cy - 5 * k); ctx.lineTo(cx, cy - 12 * k);
+    ctx.lineTo(cx, cy + 12 * k); ctx.lineTo(cx - 7 * k, cy + 5 * k); ctx.lineTo(cx - 13 * k, cy + 5 * k); ctx.closePath(); ctx.fill();
+    ctx.lineCap = 'round'; ctx.lineWidth = 2.5 * k;
+    if (muted) {
+      ctx.strokeStyle = '#ff8a7a';
+      ctx.beginPath(); ctx.moveTo(cx + 4 * k, cy - 6 * k); ctx.lineTo(cx + 14 * k, cy + 6 * k);
+      ctx.moveTo(cx + 14 * k, cy - 6 * k); ctx.lineTo(cx + 4 * k, cy + 6 * k); ctx.stroke();
+    } else {
+      ctx.strokeStyle = '#fff';
+      ctx.beginPath(); ctx.arc(cx + 2 * k, cy, 6 * k, -0.8, 0.8); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx + 2 * k, cy, 12 * k, -0.8, 0.8); ctx.stroke();
+    }
+  }
   function installPillRect() { var w = 168, h = 40; return { x: W - w - 14, y: 14, w: w, h: h }; }
   function installSteps() {
     var appName = /Instagram/i.test(UA) ? 'Instagramu' : (/Messenger/i.test(UA) ? 'Messengeru' : (/FBAN|FBAV|FB_IAB|FBIOS/i.test(UA) ? 'Facebooku' : 'aplikaci'));
@@ -4439,6 +4476,7 @@
     pwa: function () { return { ios: IS_IOS, android: IS_ANDROID, inApp: IN_APP, standalone: isStandalone(), prompt: !!installPrompt,
                                pill: installPillRect(), layout: state === 'install' ? installLayout() : null }; },
     openInstall: openInstall,
+    mute: function () { return { muted: muted, rect: muteRect(), visible: muteVisible() }; },
     lock: function (force) { if (force) ZAMEK_NA = true; state = isUnlocked() ? state : 'lock'; return { state: state, keys: lockKeys() }; },
     rules: function () { return { rules: RULES, cfg: { voj: CFG.POCET_VOJACKU, tank: CFG.TANK_ZA_HRU }, practice: practice, trainer: trainer,
                                   trainLevel: trainLevel, level1: TEAMS[1].level, ui: UI, W: W, H: H, hudEdge: HUD_EDGE }; },
