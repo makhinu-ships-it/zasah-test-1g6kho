@@ -1,7 +1,7 @@
 /* ZÁSAH! – service worker: hra funguje i bez internetu.
    Když je síť, bere se vždy nejnovější verze; bez sítě se použije uložená.
    VERZE se mění automaticky skriptem verze.py při každé úpravě hry. */
-var VERZE = 'bojovka-fdc557e459';
+var VERZE = 'bojovka-1f305ab9ba';
 var SOUBORY = [
   './',
   'index.html',

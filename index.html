@@ -41,7 +41,7 @@
     MAX_CAS_CMARNUTI: 300,    // ms – puška: pomalejší tah = "moc pomalu"
     MAX_CAS_RAKETA: 450,      // ms – raketa (delší dráha, proto víc času)
     MIN_DELKA_CMARNUTI: 40,   // px – kratší pohyb se nepočítá jako výstřel (bez trestu)
-    MAX_KOL: 10,              // pojistka: po tolika kolech vyhrává, komu stojí víc jednotek
+    MAX_KOL: 0,               // 0 = bez limitu kol (hraje se do konce, nebo se hra ukončí křížkem)
     RYCHLOST_STRELY: 2400,    // px/s – puška
     RYCHLOST_RAKETY: 650,     // px/s – raketa letí viditelně pomaleji
     ZASAH_TOLERANCE: 1.15,    // puška: násobek poloměru jednotky, který se počítá jako zásah
@@ -50,8 +50,8 @@
     MINOMET_MIN: 3.5,         // nejkratší dopad (× velikost jednotky) – těsně před vlastní vojáky
     MINOMET_MAX: 1.05,        // nejdelší dopad (× výška hřiště) – za hřiště na druhé straně
     MINOMET_VYBUCH: 3.3,      // poloměr výbuchu miny (× velikost jednotky); průměr ≈ šířka „ZÁ“ v nadpisu
-    MINOMET_ODHAD: 0.5,       // průměr kruhu odhadu dopadu (× šířka hřiště)
-    MINOMET_ODHAD_POSUN: 0.6, // jak moc může být střed kruhu posunutý od skutečného dopadu (× poloměr kruhu)
+    MINOMET_ODHAD: 0.3,       // průměr zaměřovacího kruhu (× šířka hřiště)
+    MINOMET_HOUPANI: 0.6,     // jak daleko se zaměřovací kruh houpe (× poloměr kruhu); mina dopadne přesně na křížek
     NABOJE_ZA_KVIZ: 2,        // kolik nábojů dostane hráč za postavenou raketu / minomet
     POSILY_ZA_HRU: 2,         // kolikrát za hru si hráč může přivolat posily (nového vojáčka)
     TANK_ZA_HRU: 1,           // kolikrát za hru si hráč může postavit tank
@@ -61,7 +61,7 @@
     DELO_VYBUCH: 1.6,         // poloměr výbuchu střely z děla (× velikost jednotky); přímý zásah ubere 2, okolí 1
     VAHA_EVROPA: 1,           // jak často chodí otázky na hlavní města a vlajky (0 = vůbec)
     VAHA_LOGIKA: 1,           // jak často chodí logické otázky (řady, řazení, hádanky…) (0 = vůbec)
-    UROVEN_OKNO: 6,           // postup o úroveň: z tolika posledních odpovědí…
+    UROVEN_OKNO: 10,          // postup o úroveň: z tolika posledních odpovědí (v jedné hře)…
     UROVEN_MAX_CHYB: 1,       // …smí být nejvýš tolik chyb
     UROVEN_DOLU: 3,           // sestup o úroveň: tolik chyb ze 4 posledních odpovědí
     MATIKA_PODIL: 0.2,        // jak velká část otázek jsou příklady
@@ -80,7 +80,7 @@
       name: 'Minomet', acc: 'minomet', title: 'STAVBA MINOMETU', ready: 'Minomet je připravený!', done: 'Minomet je hotový!', color: '#9bd36a',
       parts: ['Základna', 'Hlaveň', 'Dvojnožka', 'Zaměřovač', 'Mina'],
       say: ['Pokládám základnu.', 'Nasazuji hlaveň.', 'Připevním dvojnožku.', 'Přidám zaměřovač.', 'Přinesu minu.'],
-      hint: 'Polož prst na vojáčka, táhni dozadu a pusť. Čím víc natáhneš, tím dál mina doletí.'
+      hint: 'Polož prst na vojáčka a táhni dozadu. Kruh se houpe – pusť, až bude křížek na nepříteli.'
     },
     tank: {
       name: 'Tank', acc: 'tank', title: 'STAVBA TANKU', unit: true, color: '#e0b84a',
@@ -508,7 +508,7 @@
     turnsInRound++;
     if (turnsInRound >= 2) {
       turnsInRound = 0; round++;
-      if (round > CFG.MAX_KOL) { endGame(a0 > a1 ? 0 : (a1 > a0 ? 1 : -1), 'Došla kola'); return; }
+      if (CFG.MAX_KOL > 0 && round > CFG.MAX_KOL) { endGame(a0 > a1 ? 0 : (a1 > a0 ? 1 : -1), 'Došla kola'); return; }
     }
     current = 1 - current; attempts = 0; state = 'aim';
     showTurn();
@@ -618,12 +618,20 @@
     var minD = R * CFG.MINOMET_MIN, maxD = H * CFG.MINOMET_MAX;
     return minD + (maxD - minD) * power;
   }
-  function fireMortar(u, dx, dy, power) {
-    var t = TEAMS[current], ox = ux(u), oy = uy(u), d = mortarDistance(power);
-    u.angle = Math.atan2(dy, dx);
+  // Zaměřovací kruh: střed = dopad podle natažení + houpání (jako pohled optikou). Mina dopadne přesně na křížek.
+  function mortarAim(d, si) {
+    var land = mortarDistance(si.power), rc = W * CFG.MINOMET_ODHAD / 2, amp = rc * CFG.MINOMET_HOUPANI,
+        t = (now - d.sw.t0) / 1000, k = amp * Math.min(1, t / 0.6);
+    return { rc: rc,
+             x: si.ox + si.dx * land + k * (0.65 * Math.sin(t * 1.9 + d.sw.a) + 0.35 * Math.sin(t * 3.4 + d.sw.b)),
+             y: si.oy + si.dy * land + k * (0.65 * Math.sin(t * 1.5 + d.sw.c) + 0.35 * Math.sin(t * 3.0 + d.sw.d)) };
+  }
+  function fireMortar(u, tx, ty) {
+    var t = TEAMS[current], ox = ux(u), oy = uy(u), d = dist(ox, oy, tx, ty);
+    u.angle = Math.atan2(ty - oy, tx - ox);
     useAmmo(t, 'minomet');
     var dur = 0.6 + d / 1100;
-    shot = { kind: 'minomet', ox: ox, oy: oy, tx: ox + dx * d, ty: oy + dy * d, dist: d, dur: dur,
+    shot = { kind: 'minomet', ox: ox, oy: oy, tx: tx, ty: ty, dist: d, dur: dur,
              start: now, team: current, hit: null };
     attempts = 0; msg = null; state = 'shot';
     sfx('mortar', dur);
@@ -1126,6 +1134,30 @@
     { k: 'housenka kukla motyl', q: 'Seřaď, jak se rodí motýl.' }
   ];
   var PORADI_HINT = ' Ťukej postupně na první, druhý a třetí obrázek.';
+  /* ===== Abeceda (5–8 let): které písmenko chybí, seřadit podle abecedy =====
+     Jen písmena bez háčků a bez Q, W, X – tam je české pořadí jednoznačné (po C je Č, proto nikdy „C, D, …“). */
+  var ABC_RUNS = ['ABC', 'EFG', 'FGH', 'IJK', 'JKL', 'KLM', 'LMN'];
+  var ABC_PLAIN = 'ABCDEFGHIJKLMNOPRSTUVZ'.split('');
+  var ABC_SAY = { A: 'á', B: 'bé', C: 'cé', D: 'dé', E: 'é', F: 'ef', G: 'gé', H: 'há', I: 'í', J: 'jé', K: 'ká', L: 'el', M: 'em',
+                  N: 'en', O: 'ó', P: 'pé', R: 'er', S: 'es', T: 'té', U: 'ú', V: 'vé', Z: 'zet' };
+  function letAns(ch) { return { t: ch, num: 1, s: ABC_SAY[ch] || ch }; }
+  function genAbc() {
+    var run = pickOne(ABC_RUNS).split(''), gap = curLevel <= 2 ? 2 : randInt(0, 2), shown = [], i;
+    for (i = 0; i < 3; i++) shown.push(i === gap ? '?' : run[i]);
+    var bad = pickSome(ABC_PLAIN, 2, run);
+    if (!bad) return null;
+    return { key: 'abc:' + run.join('') + gap, q: 'Které písmenko chybí?  ' + shown.join(', '),
+             say: 'Které písmenko chybí? ' + shown.map(function (x) { return x === '?' ? 'otazník' : ABC_SAY[x]; }).join(', ') + '.',
+             a: [letAns(run[gap]), letAns(bad[0]), letAns(bad[1])] };
+  }
+  function genAbcPoradi() {
+    var letters;
+    if (curLevel <= 2) letters = pickOne(ABC_RUNS).split('');           // 3 písmenka jdoucí po sobě
+    else { letters = pickSome(ABC_PLAIN, 3); if (!letters) return null; letters.sort(); }
+    var q = 'Seřaď písmenka podle abecedy.';
+    return { key: 'abc:o:' + letters.join(''), q: q, say: q + ' Ťukej postupně na první, druhé a třetí písmenko.', order: true,
+             a: [letAns(letters[0]), letAns(letters[1]), letAns(letters[2])] };
+  }
   // Řazení: hráč ťuká na karty postupně 1 → 2 → 3. Odpovědi jsou tady ve správném pořadí.
   function genPoradi() {
     var r = Math.random(), a, q, key, noOpts = false, i;
@@ -1804,14 +1836,15 @@
     1: [[2.4, genFact], [1.2, genKde], [1.4, genKat], [1, genBarva], [0.8, genBarvaCeho], [0.8, genZvuk], [0.5, genVelikost]],
     2: [[1.2, genFact], [0.4, genKat], [0.3, genBarvaCeho], [0.4, genVelikost], [0.8, genNohy], [1.2, genNepatri],
         [1, genNumFact], [0.7, genCislo], [0.8, genColFact],
-        [1 * CFG.VAHA_LOGIKA, genRada], [1 * CFG.VAHA_LOGIKA, genPoradi], [0.8 * CFG.VAHA_LOGIKA, genNeg]],
+        [1 * CFG.VAHA_LOGIKA, genRada], [1 * CFG.VAHA_LOGIKA, genPoradi], [0.8 * CFG.VAHA_LOGIKA, genNeg],
+        [0.7, genAbc], [0.4, genAbcPoradi]],
     3: [[2.5, genDetZnalost], [0.7, genPismeno], [0.7, genSlabiky], [0.4, genNepatri],
         [0.5 * CFG.VAHA_EVROPA, genVlajka], [0.5 * CFG.VAHA_EVROPA, genZeme],
         [1 * CFG.VAHA_LOGIKA, genAnd], [1.1 * CFG.VAHA_LOGIKA, genRiddle], [0.5 * CFG.VAHA_LOGIKA, genNeg],
-        [0.6 * CFG.VAHA_LOGIKA, genRada], [0.7 * CFG.VAHA_LOGIKA, genPoradi]],
+        [0.6 * CFG.VAHA_LOGIKA, genRada], [0.7 * CFG.VAHA_LOGIKA, genPoradi], [0.8, genAbc], [0.6, genAbcPoradi]],
     4: [[3.5, genDetZnalost], [0.4, genSlabiky],
         [0.9 * CFG.VAHA_EVROPA, genMesto], [0.4 * CFG.VAHA_EVROPA, genVlajka], [0.4 * CFG.VAHA_EVROPA, genZeme],
-        [1.1 * CFG.VAHA_LOGIKA, genCisRadaDet], [0.6 * CFG.VAHA_LOGIKA, genPoradi], [0.4 * CFG.VAHA_LOGIKA, genRada]]
+        [1.1 * CFG.VAHA_LOGIKA, genCisRadaDet], [0.6 * CFG.VAHA_LOGIKA, genPoradi], [0.4 * CFG.VAHA_LOGIKA, genRada], [0.4, genAbcPoradi]]
   };
   var recentKeys = [], recentTexts = [], recentPics = [], recentTpl = [], lastWasMath = false, forcedGen = null;
 
@@ -1826,7 +1859,7 @@
   var GEN_LEVEL = [];
   function levelOfGen(fn) {
     var map = [[genKde, 1], [genKat, 1], [genBarva, 1], [genZvuk, 1], [genVelikost, 1], [genBarvaCeho, 1], [genFact, 1],
-               [genNohy, 2], [genNepatri, 2], [genNumFact, 2], [genCislo, 2], [genColFact, 2], [genRada, 2], [genPoradi, 2], [genNeg, 2],
+               [genNohy, 2], [genNepatri, 2], [genNumFact, 2], [genCislo, 2], [genColFact, 2], [genRada, 2], [genPoradi, 2], [genNeg, 2], [genAbc, 2], [genAbcPoradi, 2],
                [genPismeno, 3], [genSlabiky, 3], [genVlajka, 3], [genZeme, 3], [genAnd, 3], [genRiddle, 3],
                [genMesto, 4], [genZnalost, 5], [genSvetMesto, 5], [genCisRada, 5]], i;
     for (i = 0; i < map.length; i++) { if (map[i][0] === fn) return map[i][1]; }
@@ -1850,8 +1883,8 @@
     var i, p, t;
     for (i = 0; i < 2; i++) {
       p = profileById(PROF.sel[i]); t = TEAMS[i];
-      if (p) { t.pid = p.id; t.name = p.name; t.adult = !!p.adult; t.level = Math.min(p.level, maxLevel(t.adult)); }
-      else { PROF.sel[i] = null; if (t.pid) t.level = 1; t.pid = null; t.name = GUEST[i]; t.adult = false; t.level = Math.min(t.level, MAX_DITE); }
+      if (p) { t.pid = p.id; t.name = p.name; t.adult = !!p.adult; t.level = Math.min(p.level, maxLevel(t.adult)); t.auto = p.auto !== false; }
+      else { PROF.sel[i] = null; if (t.pid) t.level = 1; t.pid = null; t.name = GUEST[i]; t.adult = false; t.level = Math.min(t.level, MAX_DITE); t.auto = true; }
       t.hist = []; t.streak = 0;
     }
   }
@@ -1895,11 +1928,30 @@
     return 'Výhry ' + p.wins + ' z ' + p.games + ' · ' + (a < 0 ? 'zatím bez otázek' : 'správně ' + a + ' %');
   }
   // Zapíše odpověď a vrátí +1 (postup), −1 (sestup) nebo 0.
-  function recordAnswer(t, ok) {
-    var i, wrong = 0, lastWrong = 0, last, pr = teamProfile(t);
+  // Okruhy pro statistiku v profilu hráče (graf úspěšnosti)
+  var OKRUHY = [{ k: 'pocty', t: 'Počítání a čísla' }, { k: 'logika', t: 'Logika a řazení' }, { k: 'pismena', t: 'Písmena a slova' },
+                { k: 'svet', t: 'Svět kolem nás' }, { k: 'znalosti', t: 'Znalosti' }, { k: 'zemepis', t: 'Zeměpis' }];
+  function okruhOf(key) {
+    var p = String(key || '').split(':'), t = p[0];
+    if (t === 'por') return p[1] === 'n' ? 'pocty' : 'logika';
+    if (/^(m|cr|cis|nf|nohy)$/.test(t)) return 'pocty';
+    if (/^(rada|nep|neg|and|vel)$/.test(t)) return 'logika';
+    if (/^(sl|pis|abc)$/.test(t)) return 'pismena';
+    if (/^(zeme|vlajka|mesto|sm)$/.test(t)) return 'zemepis';
+    if (/^(zn|dz)$/.test(t)) return 'znalosti';
+    return 'svet';
+  }
+  function recordAnswer(t, ok, key) {
+    var i, wrong = 0, lastWrong = 0, last, pr = teamProfile(t), o, c;
     if (practice) { t.streak = ok ? (t.streak || 0) + 1 : 0; return 0; }   // trénink: pevná úroveň, profil se nemění
     t.streak = ok ? (t.streak || 0) + 1 : 0;
-    if (pr) { pr.total++; if (ok) pr.ok++; if (t.streak > (pr.best || 0)) pr.best = t.streak; saveProfiles(); }
+    if (pr) {
+      pr.total++; if (ok) pr.ok++; if (t.streak > (pr.best || 0)) pr.best = t.streak;
+      o = okruhOf(key); if (!pr.cat) pr.cat = {};
+      c = pr.cat[o] || (pr.cat[o] = [0, 0]); c[1]++; if (ok) c[0]++;
+      saveProfiles();
+    }
+    if (t.auto === false) return 0;                  // Učení vypnuté: úroveň zůstává, jak ji hráč nastavil
     t.hist.push(ok ? 1 : 0);
     if (t.hist.length > CFG.UROVEN_OKNO) t.hist.shift();
     for (i = 0; i < t.hist.length; i++) if (!t.hist[i]) wrong++;
@@ -1945,6 +1997,7 @@
   function qIdent(q) {
     var m = /^m:(\d+) ([+×]) (\d+) /.exec(q.key);
     if (m) return 'm:' + Math.min(+m[1], +m[3]) + m[2] + Math.max(+m[1], +m[3]);
+    if (q.order) return 'o:' + q.q + '|' + q.a.map(function (x) { return x ? (x.t || '') + (x.p || '') : ''; }).join(',');
     var a = q.a[0] || {};
     return 'q:' + q.q + '|' + (a.t || '') + '|' + (a.p || '');
   }
@@ -1953,23 +2006,45 @@
     return a === undefined ? b : (b === undefined ? a : Math.min(a, b));
   }
   function markSeen(q) { matchSerial++; matchSeen[qIdent(q)] = matchSerial; matchSeen['k:' + q.key] = matchSerial; }
+  // Zásoba otázek: každá položená otázka se „odškrtne“ – pro každou úroveň zvlášť a pamatuje si to i po zavření hry.
+  // Chodí jen neodškrtnuté (náhodně); až dojdou, odškrtání té úrovně se vymaže a jede se nanovo.
+  var POOL = {}, poolIdx = {}, POOL_MAX = 4000;
+  try { var pv = JSON.parse(window.localStorage.getItem('zasah.zasoba') || 'null'); if (pv && typeof pv === 'object') POOL = pv; } catch (e) {}
+  function savePool() { try { window.localStorage.setItem('zasah.zasoba', JSON.stringify(POOL)); } catch (e) {} }
+  function qHash(s) { var h = 5381, i; for (i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+  function poolList(L) { if (!POOL[L] || !POOL[L].push) POOL[L] = []; return POOL[L]; }
+  function poolHas(L, h) {
+    var ix = poolIdx[L], l, i;
+    if (!ix) { ix = poolIdx[L] = {}; l = poolList(L); for (i = 0; i < l.length; i++) ix[l[i]] = 1; }
+    return !!ix[h];
+  }
+  function poolAdd(L, h) {
+    if (poolHas(L, h)) return;
+    var l = poolList(L); l.push(h); poolIdx[L][h] = 1;
+    if (l.length > POOL_MAX) delete poolIdx[L][l.shift()];
+    savePool();
+  }
+  function poolReset(L) { POOL[L] = []; poolIdx[L] = {}; savePool(); }
   function makeQuestion(level) {
-    var q = null, fresh = null, old = null, oldAt = 1e9, c, tries, at;
-    curLevel = level || 1;
-    for (tries = 0; tries < 300; tries++) {
+    var q = null, fresh = null, used = null, old = null, oldAt = 1e9, c, tries, at, L = level || 1;
+    curLevel = L;
+    for (tries = 0; tries < 400; tries++) {
       c = !lastWasMath && Math.random() < CFG.MATIKA_PODIL ? makeMath() : pickGen()();
       if (!c || c.a.some(function (x) { return !x; })) continue;
       at = seenAt(c);
       if (at !== undefined) { if (at < oldAt) { old = c; oldAt = at; } continue; }   // v této hře už byla
+      if (poolHas(L, qHash(qIdent(c)))) { if (!used) used = c; continue; }          // ze zásoby už odškrtnutá
       if (!fresh) fresh = c;
       if (recentKeys.indexOf(c.key) >= 0 || recentTexts.indexOf(c.q) >= 0) continue;
       if (c.okPic && recentPics.indexOf(c.okPic) >= 0) continue;
       if (tplTooSoon(tplOf(c))) continue;
       q = c; break;
     }
-    // nouze: nová otázka i za cenu podobnosti s minulou; až když nové došly, ta nejdávnější
-    if (!q) q = fresh || old || makeMath();
-    markSeen(q);
+    // nouze: neodškrtnutá i za cenu podobnosti s minulou; když došly, zásoba se obnoví
+    if (!q) q = fresh;
+    if (!q && used) { poolReset(L); q = used; }
+    if (!q) q = old || makeMath();
+    markSeen(q); poolAdd(L, qHash(qIdent(q)));
     remember(recentKeys, q.key, 120);
     remember(recentTexts, q.q, 12);
     if (q.okPic) remember(recentPics, q.okPic, 14);
@@ -1998,7 +2073,7 @@
     forcedGen = null;
     var order = shuffle([0, 1, 2]);
     quiz.qid++;
-    quiz.q = src.q; quiz.sayQ = src.say || src.q; quiz.big = !!src.big; quiz.qpic = src.qpic || null;
+    quiz.key = src.key || ''; quiz.q = src.q; quiz.sayQ = src.say || src.q; quiz.big = !!src.big; quiz.qpic = src.qpic || null;
     quiz.answers = [src.a[order[0]], src.a[order[1]], src.a[order[2]]];
     quiz.ok = order.indexOf(0);
     quiz.order = !!src.order; quiz.seq = src.seq || null; quiz.noOpts = !!src.noOpts;
@@ -2013,7 +2088,7 @@
     quiz = { team: current, weapon: weapon, phase: 'ask', addedAt: 0, addedPart: -1, qid: 0, say: intro };
     drag = null; msg = null; state = 'quiz';
     sfx('click');
-    nextQuestion(intro);
+    nextQuestion('Vítejte v dílně pana Šroubka.');   // instrukce zůstává jako text v bublině, nečte se
   }
   function quizAnswer(i) {
     if (quiz.locked) return;
@@ -2027,7 +2102,7 @@
       } else qz.orderWrong = true;
     }
     qz.locked = true; qz.flash = { pick: i }; qz.reading = -1;
-    var lv = recordAnswer(t, i === qz.ok);
+    var lv = recordAnswer(t, i === qz.ok, qz.key);
     if (lv) qz.levelAt = now;
     if (i === qz.ok) {
       t.build[qz.weapon]++;
@@ -2037,7 +2112,7 @@
       if (lv > 0) qz.say += ' Výborně! Postupuješ na úroveň ' + t.level + ': ' + LEVELS[t.level - 1] + '. Otázky budou těžší.';
       speak(qz.say);
       sfx(lv > 0 ? 'win' : 'ok');
-      later(lv > 0 ? 4200 : 1800, function () {
+      later(muted ? (lv > 0 ? 2200 : 900) : (lv > 0 ? 4200 : 1800), function () {
         if (quiz !== qz) return;
         if (b >= wp.parts.length) {
           qz.phase = 'done';
@@ -2058,7 +2133,7 @@
       if (lv < 0) qz.say += ' Dáme si chvíli trochu lehčí otázky.';
       speak(qz.say);
       sfx('bad');
-      later(lv < 0 ? 4000 : 2800, function () {
+      later(muted ? (lv < 0 ? 2600 : 1700) : (lv < 0 ? 4000 : 2800), function () {
         if (quiz !== qz) return;
         qz.say = 'Tak zkusíme tuhle! Teď potřebujeme: ' + lower(wp.parts[t.build[qz.weapon]]) + '.';
         nextQuestion();
@@ -2094,10 +2169,11 @@
     var x0 = W / 2 - (3 * cw + 2 * gap) / 2, y0 = H * 0.575, i, cards = [];
     for (i = 0; i < 3; i++) cards.push({ x: x0 + i * (cw + gap), y: y0, w: cw, h: ch });
     return { btns: cards, back: { x: 20, y: H - 76, w: 190, h: 56 }, go: { x: W / 2 - 140, y: H * 0.66, w: 280, h: 84 },
-             speak: { x: W - 92, y: H * 0.52 - 32, w: 64, h: 64 } };
+             speak: { x: W - 92, y: H * 0.52 - 32, w: 64, h: 64 }, snd: { x: W - 210, y: H - 76, w: 190, h: 56 } };
   }
   function quizTap(p) {
     var l = quizLocal(p), L = quizLayout(), i;
+    if (inRect(l, L.snd)) { toggleMute(); return; }
     if (quiz.phase === 'done') { if (inRect(l, L.go)) closeQuiz(true); return; }
     if (inRect(l, L.back)) { closeQuiz(false); return; }
     if (inRect(l, L.speak)) {
@@ -2205,8 +2281,8 @@
   /* --- nový hráč / úprava hráče --- */
   var edit = null;
   function openEdit(p) {
-    edit = p ? { id: p.id, name: p.name, av: p.av, adult: !!p.adult, level: p.level }
-             : { id: null, name: '', av: AVATARS[PROF.list.length % AVATARS.length], adult: false, level: 1 };
+    edit = p ? { id: p.id, name: p.name, av: p.av, adult: !!p.adult, level: p.level, auto: p.auto !== false }
+             : { id: null, name: '', av: AVATARS[PROF.list.length % AVATARS.length], adult: false, level: 1, auto: true };
     state = 'edit'; sfx('click');
     speak(p ? 'Úprava hráče ' + p.name + '.' : 'Nový hráč. Napiš jméno a vyber obrázek.');
   }
@@ -2217,9 +2293,18 @@
   }
   function grpRect(i) { return { x: i ? W / 2 + 10 : W / 2 - 210, y: 510, w: 200, h: 62 }; }
   function lvlRect(i) { return { x: i ? W / 2 + 120 : W / 2 - 180, y: 630, w: 60, h: 60 }; }
-  function saveBtnRect() { return { x: W / 2 - 130, y: H - 230, w: 260, h: 78 }; }
-  function cancelRect() { return { x: edit && edit.id ? W / 2 - 250 : W / 2 - 115, y: H - 120, w: 230, h: 60 }; }
-  function deleteRect() { return { x: W / 2 + 20, y: H - 120, w: 230, h: 60 }; }
+  function learnRect() { return { x: W / 2 - 170, y: 706, w: 340, h: 44 }; }
+  function statsRect() { return { x: W / 2 - 235, y: 786, w: 470, h: 40 }; }
+  function saveBtnRect() { return { x: W / 2 - 130, y: H - 174, w: 260, h: 78 }; }
+  function cancelRect() { return { x: edit && edit.id ? W / 2 - 250 : W / 2 - 115, y: H - 82, w: 230, h: 60 }; }
+  function deleteRect() { return { x: W / 2 + 20, y: H - 82, w: 230, h: 60 }; }
+  // Editor má pevné rozložení na výšku ~1010 bodů; na nízkých telefonech se celý zmenší.
+  function editK() { return Math.min(1, H / 1010); }
+  function inEditSpace(fn) {
+    var k = editK(), w0 = W, h0 = H;
+    if (k < 1) { W = w0 / k; H = h0 / k; }
+    try { return fn(k); } finally { W = w0; H = h0; }
+  }
   function askName() {
     var v = window.prompt('Jméno hráče (např. Táta, Adam):', edit.name);
     if (v === null || v === undefined) return;
@@ -2234,7 +2319,7 @@
       p = { id: 'p' + new Date().getTime().toString(36) + Math.floor(Math.random() * 1000), games: 0, wins: 0, ok: 0, total: 0, best: 0 };
       PROF.list.push(p);
     }
-    p.name = edit.name; p.av = edit.av; p.adult = edit.adult; p.level = edit.level;
+    p.name = edit.name; p.av = edit.av; p.adult = edit.adult; p.level = edit.level; p.auto = edit.auto;
     edit = null;
     if (isNew && pickSlot >= 0) { choosePlayer(p.id); sfx('ok'); return; }
     applyProfiles(); saveProfiles();
@@ -2248,7 +2333,8 @@
     applyProfiles(); saveProfiles();
     edit = null; state = 'pick'; sfx('click');
   }
-  function editTap(p) {
+  function editTap(p0) { inEditSpace(function (k) { editTapIn({ x: p0.x / k, y: p0.y / k }); }); }
+  function editTapIn(p) {
     var k;
     if (inRect(p, nameRect())) { askName(); return; }
     for (k = 0; k < AVATARS.length; k++) if (inRect(p, avRect(k))) { edit.av = AVATARS[k]; sfx('click'); return; }
@@ -2256,6 +2342,8 @@
     if (inRect(p, grpRect(1))) { edit.adult = true; if (!edit.id) edit.level = 5; sfx('click'); return; }
     if (inRect(p, lvlRect(0))) { edit.level = Math.max(1, edit.level - 1); sfx('click'); return; }
     if (inRect(p, lvlRect(1))) { edit.level = Math.min(maxLevel(edit.adult), edit.level + 1); sfx('click'); return; }
+    if (inRect(p, learnRect())) { edit.auto = !edit.auto; sfx('click'); speak(edit.auto ? 'Učení zapnuté.' : 'Učení vypnuté.'); return; }
+    if (edit.id && inRect(p, statsRect())) { openStats(); return; }
     if (inRect(p, saveBtnRect())) { saveEdit(); return; }
     if (inRect(p, cancelRect())) { edit = null; state = 'pick'; sfx('click'); return; }
     if (edit.id && inRect(p, deleteRect())) { deleteEdit(); return; }
@@ -2311,6 +2399,7 @@
     }
     if (state === 'pick') { pickTap(p); return; }
     if (state === 'edit') { editTap(p); return; }
+    if (state === 'stats') { statsTap(p); return; }
     if (state === 'quiz') { quizTap(p); return; }
     if (state !== 'aim') return;
     if (practice && inRect(p, coachQuitRect())) { quitPractice(); return; }
@@ -2329,7 +2418,7 @@
     tapStart = null;
     if (muteVisible() && inRect(p, muteRect())) { tapStart = p; return; }
     if (state === 'quitask' || (quitVisible() && inRect(p, quitBtnRect()))) { tapStart = p; return; }
-    if (state === 'menu' || state === 'install' || state === 'about' || state === 'levels' || state === 'howto' || state === 'lock' || state === 'trainpick' || state === 'pick' || state === 'edit' || state === 'over' || state === 'quiz' || state === 'confirm' || state === 'drop') { tapStart = p; return; }
+    if (state === 'menu' || state === 'install' || state === 'about' || state === 'levels' || state === 'howto' || state === 'lock' || state === 'trainpick' || state === 'pick' || state === 'edit' || state === 'stats' || state === 'over' || state === 'quiz' || state === 'confirm' || state === 'drop') { tapStart = p; return; }
     if (state === 'place') {
       if (doneBtnHit(p) || (practice && inRect(p, coachQuitRect()))) { tapStart = p; return; }
       var pu = nearestUnit(placing, p, R * 2.6);
@@ -2343,7 +2432,7 @@
     if (!best) return;
     var mode = !best.tank && t.ammo === 'minomet' && t.count.minomet > 0 ? 'sling' : 'flick';
     drag = { unit: best, sx: p.x, sy: p.y, x: p.x, y: p.y, pts: [p], tMove: 0, mode: mode,
-             est: { ang: Math.random() * Math.PI * 2, mag: Math.sqrt(Math.random()) * CFG.MINOMET_ODHAD_POSUN } };
+             sw: { t0: now, a: Math.random() * 6.28, b: Math.random() * 6.28, c: Math.random() * 6.28, d: Math.random() * 6.28 } };
   }
 
   function onMove(p) {
@@ -2374,7 +2463,8 @@
     if (d.mode === 'sling') {
       var si = slingInfo(d);
       if (si.L < 20) return;                         // jen ťuknutí – nic se neděje
-      fireMortar(d.unit, si.dx, si.dy, si.power);
+      var aim = mortarAim(d, si);
+      fireMortar(d.unit, aim.x, aim.y);
       return;
     }
     var dx = p.x - d.sx, dy = p.y - d.sy, len = Math.sqrt(dx * dx + dy * dy);
@@ -2718,12 +2808,16 @@
       var si = slingInfo(drag);
       if (si.L < 4) return;
       ctx.save(); ctx.lineCap = 'round';
-      // odhad dopadu – široký kruh; skutečný dopad je vždy uvnitř, ale střed je schválně posunutý
-      var land = mortarDistance(si.power), lx = si.ox + si.dx * land, ly = si.oy + si.dy * land;
-      var rc = W * CFG.MINOMET_ODHAD / 2;
-      var ecx = lx + Math.cos(drag.est.ang) * drag.est.mag * rc, ecy = ly + Math.sin(drag.est.ang) * drag.est.mag * rc;
+      // zaměřovací kruh s křížkem – houpe se; mina dopadne přesně tam, kde je křížek ve chvíli puštění
+      var aim = mortarAim(drag, si), rc = aim.rc, ecx = aim.x, ecy = aim.y, ch = Math.min(rc * 0.3, 16);
       ctx.fillStyle = 'rgba(255,255,255,0.13)'; circle(ecx, ecy, rc); ctx.fill();
-      dashed(true); ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 3; circle(ecx, ecy, rc); ctx.stroke(); dashed(false);
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 3; circle(ecx, ecy, rc); ctx.stroke();
+      ctx.strokeStyle = '#ff4a3a'; ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(ecx - ch, ecy); ctx.lineTo(ecx - 4, ecy); ctx.moveTo(ecx + 4, ecy); ctx.lineTo(ecx + ch, ecy);
+      ctx.moveTo(ecx, ecy - ch); ctx.lineTo(ecx, ecy - 4); ctx.moveTo(ecx, ecy + 4); ctx.lineTo(ecx, ecy + ch);
+      ctx.stroke();
+      ctx.fillStyle = '#ff4a3a'; circle(ecx, ecy, 2.5); ctx.fill();
       // gumička praku
       ctx.strokeStyle = 'rgba(90,50,20,0.9)'; ctx.lineWidth = 5;
       ctx.beginPath(); ctx.moveTo(si.ox - si.dy * R * 0.8, si.oy + si.dx * R * 0.8); ctx.lineTo(drag.x, drag.y);
@@ -2921,7 +3015,7 @@
     ctx.save(); ctx.translate(22, H / 2); ctx.rotate(-Math.PI / 2);
     ctx.font = 'bold 16px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(255,255,255,0.8)';
-    ctx.fillText(practice ? 'Trénink' : 'Kolo ' + Math.min(round, CFG.MAX_KOL) + ' / ' + CFG.MAX_KOL, 0, 0);
+    ctx.fillText(practice ? 'Trénink' : (CFG.MAX_KOL > 0 ? 'Kolo ' + Math.min(round, CFG.MAX_KOL) + ' / ' + CFG.MAX_KOL : 'Kolo ' + round), 0, 0);
     ctx.restore();
     ctx.save(); ctx.translate(W - 22, H / 2); ctx.rotate(Math.PI / 2); ctx.globalAlpha = 0.8;
     drawStudioMark(0, 0, 24);                     // jen logo, bez odkazu – ať se ve hře nic neproklikává
@@ -2933,7 +3027,7 @@
   function coachTip() {
     var t = TEAMS[1], u = trainer.used;
     if (t.ammo === 'raketa') return 'Raketa letí přesně po tvém tahu. Táhni prstem od vojáčka až k cíli, klidně obloukem.';
-    if (t.ammo === 'minomet') return 'Minomet: polož prst na vojáčka, natáhni ho dozadu jako prak a pusť. Delší tah = delší hod.';
+    if (t.ammo === 'minomet') return 'Minomet: polož prst na vojáčka a natáhni ho dozadu jako prak. Zaměřovací kruh se houpe – pusť, až bude křížek na cíli.';
     if (!u.puska) return 'Puška: polož prst na svého vojáčka a rychle švihni směrem k modrému cíli.';
     if (aliveTank(t) && !u.delo) return 'Tvůj tank je tu! Táhni prstem z tanku k cíli. Výbuch děla zasáhne i sousedy.';
     if (!u.raketa) return 'Teď raketa: ťukni dole na tlačítko s raketou. Technik Šroubek ti dá otázky a za každou správnou odpověď přidá díl.';
@@ -3130,6 +3224,9 @@
   }
 
   function drawEdit() {
+    inEditSpace(function (k) { ctx.save(); ctx.scale(k, k); drawEditIn(); ctx.restore(); });
+  }
+  function drawEditIn() {
     drawField();
     ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, 0, W, H);
     var k, r, nr = nameRect(), p = edit.id ? profileById(edit.id) : null;
@@ -3165,13 +3262,66 @@
     starsCentered(W / 2, 652, edit.level, edit.adult ? 11 : 14, maxLevel(edit.adult));
     ctx.font = '17px ' + FONT; ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
     ctx.fillText(edit.level + ': ' + LEVELS[edit.level - 1] + ' · doporučeno: ' + LEVEL_HINT[edit.level - 1], W / 2, 684);
+    var lr = learnRect();                          // Učení: úroveň se mění sama podle odpovědí (zap/vyp)
+    ctx.fillStyle = edit.auto ? '#5fd07a' : 'rgba(255,255,255,0.14)'; roundRect(lr.x, lr.y, lr.w, lr.h, 22); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = edit.auto ? '#123d1c' : '#fff'; ctx.textAlign = 'center';
+    fitText(edit.auto ? 'Učení: ZAPNUTO' : 'Učení: VYPNUTO', W / 2, lr.y + lr.h / 2 + 1, lr.w - 30, 21, true);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    fitText(edit.auto ? 'Úroveň se sama zvýší nebo sníží podle odpovědí.' : 'Úroveň zůstane, jak ji nastavíš.', W / 2, lr.y + lr.h + 18, W - 40, 16, false);
     if (p) {
-      ctx.font = '17px ' + FONT; ctx.fillStyle = 'rgba(255,255,255,0.75)';
-      ctx.fillText(statsLine(p) + ' · nejdelší řada ' + (p.best || 0) + ' správně', W / 2, 735);
+      var sr = statsRect();
+      ctx.fillStyle = 'rgba(0,0,0,0.35)'; roundRect(sr.x, sr.y, sr.w, sr.h, 14); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,210,63,0.7)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+      fitText(statsLine(p) + ' · Okruhy ›', W / 2, sr.y + sr.h / 2 + 1, sr.w - 24, 17, true);
     }
     drawButton(edit.id ? 'Uložit' : 'Přidat', saveBtnRect(), edit.name ? '#f2c230' : '#b9a66a');
     drawOutlineBtn(edit.id ? 'Zpět' : 'Zrušit', cancelRect(), 22);
     if (edit.id) drawButton('Smazat', deleteRect(), '#c0392b', '#fff');
+  }
+
+  /* --- graf úspěšnosti podle okruhů (z profilu hráče) --- */
+  var statsFor = null;
+  function openStats() { statsFor = edit && edit.id; state = 'stats'; sfx('click'); }
+  function statsBackRect() { return { x: W / 2 - 115, y: H - 100, w: 230, h: 60 }; }
+  function statsTap(p) { if (inRect(p, statsBackRect())) { state = 'edit'; sfx('click'); } }
+  function drawStats() {
+    var p = profileById(statsFor), i, n = OKRUHY.length;
+    drawField();
+    ctx.fillStyle = 'rgba(0,0,0,0.72)'; ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (!p) { state = 'edit'; return; }
+    ctx.fillStyle = '#fff'; fitText(p.name + ': úspěšnost podle okruhů', W / 2, 60, W - 40, 32, true);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    fitText('Sloupec ukazuje, kolik odpovědí z okruhu bylo správně.', W / 2, 100, W - 40, 17, false);
+    var top = 170, bottom = Math.min(H - 290, top + 460), gap = 12, pad = 20;
+    var cw = (W - 2 * pad - (n - 1) * gap) / n, chH = bottom - top;
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1;
+    for (i = 0; i <= 4; i++) {                    // vodítka 0–100 %
+      var gy = bottom - chH * i / 4;
+      ctx.beginPath(); ctx.moveTo(pad, gy + 0.5); ctx.lineTo(W - pad, gy + 0.5); ctx.stroke();
+    }
+    for (i = 0; i < n; i++) {
+      var c = (p.cat && p.cat[OKRUHY[i].k]) || [0, 0], x = pad + i * (cw + gap), pct = c[1] ? c[0] / c[1] : 0;
+      var bh = Math.max(c[1] ? 4 : 0, chH * pct);
+      ctx.fillStyle = 'rgba(255,255,255,0.08)'; roundRect(x, top, cw, chH, 8); ctx.fill();
+      if (c[1]) {
+        ctx.fillStyle = pct >= 0.8 ? '#5fd07a' : (pct >= 0.5 ? '#ffd23f' : '#ff8a5a');
+        roundRect(x, bottom - bh, cw, bh, 8); ctx.fill();
+        ctx.fillStyle = '#fff'; fitText(Math.round(pct * 100) + ' %', x + cw / 2, bottom - bh - 16, cw, 20, true);
+      } else {
+        ctx.fillStyle = 'rgba(255,255,255,0.5)'; fitText('–', x + cw / 2, bottom - 16, cw, 20, true);
+      }
+      ctx.font = 'bold 15px ' + FONT; ctx.fillStyle = '#fff';
+      var lines = wrapText(OKRUHY[i].t, cw + 2), k;
+      for (k = 0; k < lines.length; k++) ctx.fillText(lines[k], x + cw / 2, bottom + 22 + k * 18);
+      ctx.font = '14px ' + FONT; ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.fillText(c[1] ? c[0] + ' z ' + c[1] : 'zatím nic', x + cw / 2, bottom + 26 + lines.length * 18);
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    fitText(statsLine(p) + ' · nejdelší řada ' + (p.best || 0) + ' správně', W / 2, H - 140, W - 40, 17, false);
+    drawOutlineBtn('Zpět', statsBackRect(), 22);
   }
 
   function drawToss() {
@@ -4301,6 +4451,8 @@
         drawPic(quiz.qpic, qx - qw / 2 - 58, H * 0.52, 78);
       }
       drawSpeaker(L.speak, quiz.reading >= 0);
+      ctx.font = 'bold 14px ' + FONT; ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('Zopakovat', L.speak.x + L.speak.w / 2, L.speak.y + L.speak.h + 12);
       for (i = 0; i < 3; i++) {
         var look = 'normal', badge = 0;
         if (quiz.order) {
@@ -4327,6 +4479,11 @@
       ctx.fillText(wp.done, W / 2, H * 0.57);
       drawButton('Do boje!', L.go);
     }
+    var sn = L.snd;                               // zvuk zap/vyp přímo v dílně
+    ctx.fillStyle = muted ? 'rgba(120,20,10,0.55)' : 'rgba(0,0,0,0.3)'; roundRect(sn.x, sn.y, sn.w, sn.h, 14); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    fitText(muted ? 'Zvuk: vypnutý' : 'Zvuk: zapnutý', sn.x + sn.w / 2, sn.y + sn.h / 2 + 1, sn.w - 20, 19, true);
     ctx.restore();
   }
 
@@ -4356,6 +4513,7 @@
     if (state === 'trainpick') { drawMenu(); drawTrainPick(); return; }
     if (state === 'pick') { drawPick(); return; }
     if (state === 'edit') { drawEdit(); return; }
+    if (state === 'stats') { drawStats(); return; }
     if (state === 'quiz') { drawQuiz(); return; }
     drawField();
     var i, k;
@@ -4667,14 +4825,14 @@
   var HOWTO = [
     { head: 'Cíl a začátek', items: [
       'Hrají dva na jednom zařízení. Zařízení není potřeba otáčet, pouze jej umísti mezi hráče. Modrý hraje nahoře, Červený dole.',
-      'Cíl: zničit všechny jednotky soupeře. Když po 10 kolech oba ještě bojujete, vyhrává ten, komu zbylo víc jednotek.',
+      'Cíl: zničit všechny jednotky soupeře. Hraje se do konce – rozehranou hru ukončíš křížkem vlevo.',
       'Na začátku los určí, kdo začíná. Každý si prstem rozestaví vojáčky ve svém pásu a stiskne Hotovo.',
       'Prostředek hřiště je území nikoho. Počet vojáčků a tanků nastavíš v menu.'] },
     { head: 'Střelba', items: [
       'Hrajete na střídačku, na tahu máš jeden výstřel. Typ střelby vybereš tlačítky ve svém pásu.',
       'Puška – máš ji vždycky: polož prst na vojáčka a rychle trhni směrem k nepříteli. Na pomalý tah máš ještě jeden pokus, pak hraje soupeř.',
       'Raketa letí přesně po dráze tvého prstu. Raketu můžeš poslat pomaleji a můžeš s ní i zatočit. Raketa letí tak daleko, kam ji pošleš.',
-      'Minomet: polož prst na vojáčka, natáhni ho dozadu jako prak a pusť. Čím víc natáhneš, tím dál mina dopadne. Výbuch zasáhne i okolí.'] },
+      'Minomet: polož prst na vojáčka a natáhni ho dozadu jako prak. Zaměřovací kruh se houpe – pusť, až bude křížek na nepříteli. Mina dopadne přesně na křížek a výbuch zasáhne i okolí.'] },
     { head: 'Dílna a otázky', items: [
       'Raketu, minomet, tank i posily postavíš v dílně. Ťukni na tlačítko zbraně a odpovídej na otázky technika Šroubka.',
       'Každá správná odpověď přidá jeden díl, pět dílů = hotovo. Chyba nevadí – přijde jiná otázka a postavené díly ti zůstanou.',
@@ -4685,7 +4843,8 @@
       'Otázky se přizpůsobují úrovni hráče. Doporučený věk najdeš v menu pod „Úrovně podle věku“.',
       'Trénink pro 1 hráče: střílíš na cíle, které neodpovídají palbou, a trenér radí, co zkusit.',
       'Vytvoř si profil hráče – hra si pamatuje úroveň, výhry i nejdelší řadu správných odpovědí (Síň slávy).',
-      'Technik Šroubek otázky předčítá. Reproduktorem vlevo nahoře zvuk vypneš.'] }
+      'Technik Šroubek otázky předčítá a tlačítkem Zopakovat je přečte znovu. Když zvuk vypneš (reproduktor vlevo nebo tlačítko v dílně), otázky se nečtou a hra jde rychleji.',
+      'V profilu hráče je Učení: když je zapnuté, úroveň se podle odpovědí sama zvýší nebo sníží. Vypnuté = úroveň zůstává, jak ji nastavíš.'] }
   ];
   var howtoPage = 0;
   function howtoLayout() {
@@ -4743,13 +4902,13 @@
   /* --- okno „Doporučený věk pro úrovně“ --- */
   var LEVEL_INFO = [
     ['1', 'Začátečník', '4–5 let', 'Obrázky, barvy, zvuky zvířat, co kam patří. Příklady do 5.'],
-    ['2', 'Šikula', '5–6 let', 'Počítání, co sem nepatří, řady a řazení obrázků. Příklady do 10.'],
-    ['3', 'Chytrolín', '1. třída', 'Dny a roční období, mláďata, opaky, tísňová čísla, písmena, slabiky, hádanky. Příklady do 20.'],
+    ['2', 'Šikula', '5–6 let', 'Počítání, co sem nepatří, řady a řazení obrázků, první písmenka abecedy. Příklady do 10.'],
+    ['3', 'Chytrolín', '1. třída', 'Dny a roční období, mláďata, opaky, tísňová čísla, písmena a abeceda, slabiky, hádanky. Příklady do 20.'],
     ['4', 'Mistr', '2.–3. třída', 'Jednotky, hodiny, slovní druhy, vyjmenovaná slova, Česko a Evropa, číselné řady. Násobilka a počítání do 100.'],
     ['5–7', 'Znalec · Expert · Profesor', 'dospělí', 'Všeobecný přehled, hlavní města světa, těžší počty a řady.']
   ];
   var LEVELS_NOTE = 'Je to naše doporučení. Úroveň nastavíš u profilu hráče (v tréninku si ji vybereš) ' +
-                    'a hra ji pak sama posouvá podle odpovědí – nahoru i dolů. Děti končí na úrovni 4.';
+                    'a se zapnutým Učením ji hra sama posouvá podle odpovědí – nahoru i dolů. Děti končí na úrovni 4.';
   function levelsLayout() {
     var pw = Math.min(640, W - 24), px = (W - pw) / 2, fs, i, y, cards, ph, py, note, ch;
     for (fs = 18; fs >= 12; fs--) {
@@ -4991,11 +5150,13 @@
     },
     cfg: CFG,
     testQ: function (name) {          // jen pro zkoušení: další otázka bude daného typu
-      forcedGen = { rada: genRada, poradi: genPoradi, and: genAnd, neg: genNeg, r: genRiddle, mesto: genMesto, vlajka: genVlajka, zeme: genZeme,
+      forcedGen = { abc: genAbc, abco: genAbcPoradi, rada: genRada, poradi: genPoradi, and: genAnd, neg: genNeg, r: genRiddle, mesto: genMesto, vlajka: genVlajka, zeme: genZeme,
                    zn: genZnalost, sm: genSvetMesto, cr: genCisRada, dz: genDetZnalost, crd: genCisRadaDet }[name];
       if (quiz) nextQuestion();
     },
     resetSeen: function () { resetSeen(); return 'ok'; },
+    pool: function (reset) { if (reset) { POOL = {}; poolIdx = {}; savePool(); } var o = {}, k; for (k in POOL) o[k] = POOL[k].length; return o; },
+    okruh: function (key) { return okruhOf(key); },
     qIdent: function (q) { return qIdent(q); },
     sample: function (n, level) { var out = [], i; for (i = 0; i < n; i++) out.push(makeQuestion(level || 1)); return out; },
     adultData: function () { return { zn: ZN, sv: SV }; },
