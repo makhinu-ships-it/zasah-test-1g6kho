@@ -5024,7 +5024,7 @@
     if (inRect(p, L.close) || !inRect(p, L)) { state = 'menu'; sfx('click'); }
   }
   /* ===== Zámek testovací verze: na veřejné adrese chce hra kód ===== */
-  var ZAMEK_HASH = 2085881709;                 // otisk kódu (kód sám tu není); 0 = bez zámku
+  var ZAMEK_HASH = 0;                          // 0 = bez zámku (ostrá verze); jinak otisk kódu pro testery
   var ZAMEK_NA = /github\.io$/i.test(location.hostname);
   var lockCode = '', lockBadAt = 0;
   function lockHash(code) { var h = 5381, i; for (i = 0; i < code.length; i++) h = ((h * 33) ^ code.charCodeAt(i)) >>> 0; return h; }
